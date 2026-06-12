@@ -11,9 +11,11 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -33,7 +35,7 @@ function blankWidget(): Widget {
     type: "bar",
     title: "New widget",
     source: { table: "" },
-    query: { aggregations: [], groupBy: [], sort: [], limit: 1000 },
+    query: { columns: [], aggregations: [], groupBy: [], sort: [], limit: 1000 },
     viz: {},
     grid: { x: 0, y: 0, w: 6, h: 5 },
   } as Widget;
@@ -52,6 +54,9 @@ export default function DashboardBuilderPage() {
   const [colsByTable, setColsByTable] = useState<Record<string, string[]>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Per-widget: render the live preview as a raw result table instead of the chart,
+  // so you can inspect the query output and judge which chart type fits.
+  const [tablePreview, setTablePreview] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     api.get<ProjectOut[]>("/projects").then(({ data }) => setProjects(data));
@@ -153,7 +158,15 @@ export default function DashboardBuilderPage() {
                       {tables.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
                     </TextField>
 
-                    <Divider textAlign="left"><Typography variant="caption">Aggregations</Typography></Divider>
+                    <Divider textAlign="left"><Typography variant="caption">Data — pick ONE of the two ways</Typography></Divider>
+                    <TextField select label="Raw columns (no aggregation)"
+                      SelectProps={{ multiple: true }} value={(w.query.columns ?? []) as string[]}
+                      onChange={(e) => updateQuery(i, { columns: e.target.value as any })}
+                      helperText="Use when the data is already one row per point (e.g. DATE_ID + a KPI per row). First pick = X axis, second = Y. Leave empty if you aggregate below.">
+                      {cols.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                    </TextField>
+
+                    <Divider textAlign="left"><Typography variant="caption">… or Aggregations (collapse many rows per point)</Typography></Divider>
                     {aggs.map((a, ai) => (
                       <Stack key={ai} direction="row" spacing={1} alignItems="center">
                         <TextField select label="fn" value={a.fn} sx={{ width: 130 }}
@@ -228,10 +241,26 @@ export default function DashboardBuilderPage() {
                 </Box>
 
                 <Box sx={{ width: { xs: "100%", md: 380 }, minHeight: 260 }}>
-                  <Typography variant="caption" color="text.secondary">Live preview</Typography>
+                  <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography variant="caption" color="text.secondary">Live preview</Typography>
+                    <FormControlLabel
+                      labelPlacement="start"
+                      label={<Typography variant="caption" color="text.secondary">view result as table</Typography>}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={!!tablePreview[w.id]}
+                          onChange={(e) => setTablePreview((t) => ({ ...t, [w.id]: e.target.checked }))}
+                        />
+                      }
+                    />
+                  </Stack>
                   {w.source.table ? (
                     <Box sx={{ height: 260 }}>
-                      <WidgetRenderer widget={w} height={260} />
+                      <WidgetRenderer
+                        widget={tablePreview[w.id] ? { ...w, type: "table" } : w}
+                        height={260}
+                      />
                     </Box>
                   ) : (
                     <Card variant="outlined" sx={{ height: 260, display: "grid", placeItems: "center" }}>
