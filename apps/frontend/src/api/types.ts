@@ -71,7 +71,10 @@ export interface QueryResponse {
 
 export interface Widget {
   id: string;
-  type: "line" | "bar" | "area" | "pie" | "scatter" | "kpi" | "table" | "map";
+  type:
+    | "line" | "bar" | "area" | "pie" | "scatter"
+    | "heatmap" | "gauge" | "radar" | "funnel" | "boxplot" | "treemap" | "sunburst"
+    | "kpi" | "table" | "map";
   title: string;
   source: { table: string; table_version_pin?: number | null };
   query: Record<string, any>;

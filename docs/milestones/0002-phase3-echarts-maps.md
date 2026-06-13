@@ -1,7 +1,8 @@
 # Milestone 0002 — Phase 3: ECharts chart engine + MapLibre/deck.gl geospatial Explore
 
-**Status:** 🚧 In progress on `feature/phase3-echarts-maps` (branched off `main` @ `411e123`)
-**Plan of record:** this file (mirrors the approved plan).
+**Status:** ✅ Delivered on `feature/phase3-echarts-maps` (off `main` @ `411e123`) — pending review/merge
+**Verified:** 27 tests pass · ruff clean · frontend builds (app shell 127 kB; ECharts/maps lazy chunks) ·
+geo round-trip exercised end-to-end (CSV → join SQL → `duckdb_query` job → geo table w/ lat/lon → map dashboard).
 
 ## Goal
 Two capability upgrades requested after reviewing the running build:

@@ -228,18 +228,27 @@ Rule of thumb: *KPI tile* = 1 aggregation, no group-by (one number). *Bar/pie* =
 1 group-by. *Line over time* = aggregation + group-by time (+ optional second group-by as the
 series). *Table* = anything.
 
-## 7. About the chart library
+## 7. Chart library + maps (Phase 3)
 
-Today's charts are **Recharts** — a React charting library built on top of **D3** (the
-fundamental data-viz engine of the web). It was chosen for the POC because it's declarative,
-small, and fast to build with. If by "Data-vis library" you mean **D3 directly** — that's a
-low-level drawing toolkit (enormously powerful, much slower to build dashboards with); if you
-mean **Apache ECharts** or similar — that's a legitimate upgrade path with richer interactions
-(zoom/brush/drill-down) and is on the table for Phase 3 alongside maps. The key point
-architecturally: **all rendering lives in one file** (`apps/frontend/src/components/WidgetRenderer.tsx`).
-The widget definitions stored in the DB are library-agnostic JSON, so swapping or adding a chart
-engine touches that single component — nothing else. Tell me which library you meant and I'll
-assess it concretely.
+Charts now render with **Apache ECharts** (replaced Recharts). The builder offers a rich set:
+line, bar (grouped/stacked), area, pie/donut, scatter, **heatmap, gauge, radar, funnel, boxplot,
+treemap, sunburst** (KPI + table stay bespoke). It was a clean swap because **all rendering lives
+in one place** — `apps/frontend/src/components/WidgetRenderer.tsx` + `charts/echartsOption.ts` — and
+widget definitions are library-agnostic JSON (`type` + `viz`), so existing dashboards kept working.
+
+**Maps** use **MapLibre GL + deck.gl** (ADR-010): the `map` widget plots lat/lon points or a
+heatmap, colored/sized by a KPI. The basemap is configurable (`UPM_BASEMAP_STYLE_URL`) with an
+**offline dark-canvas fallback** so points render with zero tiles (air-gapped friendly).
+
+**Explore** (`/explore`, builders): pick a KPI table, join it to a geo table (e.g. `cs_cell` ↔
+`sites` on SITE↔SITE_ID), preview on a live map, then **Save** → it creates a `duckdb_query`
+**transform job** that materializes the geo table *and* a map dashboard. Exploration → decision →
+automated, repeatable flow — the same cycle as the rest of the platform.
+
+Kepler.gl was evaluated and **deferred**: it's mapbox-gl-based (no native MapLibre), Redux-heavy,
+and awkward air-gapped. The MapLibre+deck.gl path delivers the capability now; Kepler can be added
+later as an optional "power mode" behind the same widget seam. Bundle stays lean: ECharts, deck.gl,
+and maplibre are separate lazy/cacheable chunks (the app shell is ~127 kB; maps load only on Explore).
 
 ---
 
@@ -248,12 +257,14 @@ assess it concretely.
 ```
 v1 (a734c37)  Phase 0+1: skeleton + end-to-end MVP (synthetic data, viewer dashboards)
 Phase 2 (6681930): Builder UIs, CSV ingestion + schema inference, connection registry, real CS data
-Fixes (0d3cbd9, e778323): local-run footgun; unified 3-door Ingest; auto-viz; query inspector;
-                           responsive modern UI; this iteration: raw-column plotting + table preview
-NEXT (your pick): AI chat (Claude + Qwen, pluggable)  ·  Maps (MapLibre + sites.csv)  ·  then
-                  retention jobs, metrics, drag-drop layout, and the ClickHouse decision with real numbers
+Fixes/UX (0d3cbd9, e778323, 411e123): local-run footgun; 3-door Ingest; auto-viz; query inspector;
+                           responsive UI; raw-column plotting + table preview
+Phase 3 (branch feature/phase3-echarts-maps): ECharts engine (12 plot types) + MapLibre/deck.gl
+                           maps + Explore geo round-trip — pending review/merge to main
+NEXT (your pick): AI chat (Claude + Qwen, pluggable) · retention jobs · metrics · drag-drop layout ·
+                  Kepler power-mode · the ClickHouse decision with real numbers
 ```
 
-23 automated tests guard the whole pipeline (`uv run pytest`). When in doubt about *anything*
+27 automated tests guard the whole pipeline (`uv run pytest`). When in doubt about *anything*
 running, three commands tell you the truth: `GET /api/health` (mode + source),
 `GET /api/catalog/tables` (what data exists, how fresh), and `git log --oneline` (what's built).

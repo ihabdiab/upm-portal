@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
+from upm_backend.config import Settings, get_settings
 from upm_backend.deps import UserContext, get_services, require_cap
 
 router = APIRouter(tags=["duckdb"], prefix="/duckdb")
@@ -22,6 +23,8 @@ PREVIEW_CAP = 200
 
 class SqlBody(BaseModel):
     sql: str = Field(min_length=1, max_length=20_000)
+    # Optional higher cap for map exploration of a join; server-clamped (see settings).
+    limit: int | None = Field(default=None, ge=1)
 
 
 @router.post("/validate")
@@ -41,15 +44,17 @@ def preview_sql(
     body: SqlBody,
     _: UserContext = Depends(require_cap("job:author")),
     services=Depends(get_services),
+    settings: Settings = Depends(get_settings),
 ) -> dict:
     try:
         assert_select_only(body.sql, dialect="duckdb")
     except SqlValidationError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    cap = min(body.limit or PREVIEW_CAP, settings.explore_preview_max_rows)
     try:
         columns, rows = services.gateway.execute_read(
-            f"SELECT * FROM ({body.sql}) LIMIT {PREVIEW_CAP}", []
+            f"SELECT * FROM ({body.sql}) LIMIT {cap}", []
         )
     except Exception as e:  # noqa: BLE001 - surface DuckDB errors (bad column etc.) as 400
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"query failed: {e}")
-    return {"columns": columns, "rows": jsonable_encoder(rows), "capped_at": PREVIEW_CAP}
+    return {"columns": columns, "rows": jsonable_encoder(rows), "capped_at": cap}

@@ -15,6 +15,7 @@ x-backend-env: &backend-env
   UPM_JWT_SECRET: ${UPM_JWT_SECRET:-dev-insecure-change-me-0123456789abcdef}
   UPM_SECRET_KEY: ${UPM_SECRET_KEY:-dev-insecure-secret-key-change-me}
   UPM_STALE_K: ${UPM_STALE_K:-2.0}
+  UPM_BASEMAP_STYLE_URL: ${UPM_BASEMAP_STYLE_URL:-}
 
 services:
   postgres:

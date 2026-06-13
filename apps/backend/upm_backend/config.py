@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     # Web
     cors_origins: str = "*"
 
+    # Geospatial basemap (Phase 3). Empty => the frontend uses an offline dark-canvas
+    # style (deck.gl points still render with zero map tiles). Point at a MapLibre style
+    # URL (self-hosted TileServerGL for air-gapped, or hosted CARTO/MapLibre demotiles).
+    basemap_style_url: str | None = None
+    # Server-clamped row cap for the Explore map preview of an unsaved join.
+    explore_preview_max_rows: int = 10000
+
     @property
     def dev_mode(self) -> bool:
         return not self.redis_url

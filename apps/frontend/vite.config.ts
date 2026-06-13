@@ -13,5 +13,20 @@ export default defineConfig({
       },
     },
   },
-  build: { outDir: "dist" },
+  build: {
+    outDir: "dist",
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        // Split heavy, cacheable vendors out of the app shell. deck.gl + maplibre are
+        // already isolated via lazy imports (Explore / MapWidget), so they aren't forced here.
+        manualChunks(id: string) {
+          if (id.includes("node_modules")) {
+            if (id.includes("echarts") || id.includes("zrender")) return "echarts";
+            if (id.includes("@mui") || id.includes("@emotion")) return "mui";
+          }
+        },
+      },
+    },
+  },
 });

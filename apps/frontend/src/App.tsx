@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -12,6 +13,9 @@ import JobsPage from "./pages/JobsPage";
 import JobBuilderPage from "./pages/JobBuilderPage";
 import ConnectionsPage from "./pages/ConnectionsPage";
 import IngestWizardPage from "./pages/IngestWizardPage";
+
+// Explore pulls in deck.gl + maplibre — load it only when visited.
+const ExplorePage = lazy(() => import("./pages/ExplorePage"));
 
 export default function App() {
   const { me, loading, has } = useAuth();
@@ -49,6 +53,16 @@ export default function App() {
         {canAuthorJobs && <Route path="/jobs/:id/edit" element={<JobBuilderPage />} />}
         {canAuthorJobs && <Route path="/ingest" element={<IngestWizardPage />} />}
         {canAuthorJobs && <Route path="/connections" element={<ConnectionsPage />} />}
+        {canAuthorJobs && (
+          <Route
+            path="/explore"
+            element={
+              <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", height: "60vh" }}><CircularProgress /></Box>}>
+                <ExplorePage />
+              </Suspense>
+            }
+          />
+        )}
         <Route path="*" element={<Navigate to="/dashboards" replace />} />
       </Routes>
     </Layout>
