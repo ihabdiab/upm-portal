@@ -1,0 +1,13 @@
+# Milestones
+
+A running log of what has shipped and what is planned, in plain terms. Each milestone file
+records the goal, what was delivered (or planned), the commits, and how it was verified — so the
+project's progress is legible without reading git history.
+
+| # | Milestone | Status |
+|---|-----------|--------|
+| [0001](0001-foundation-phase1-2.md) | Foundation — v1 MVP + Phase 2 (builders, multi-source ingestion, real data) | ✅ Shipped on `main` |
+| [0002](0002-phase3-echarts-maps.md) | Phase 3 — ECharts chart engine + MapLibre/deck.gl geospatial Explore | 🚧 In progress on `feature/phase3-echarts-maps` |
+
+Branch policy: feature work happens on a branch (e.g. `feature/phase3-echarts-maps`); `main` holds
+reviewed, merged milestones.
