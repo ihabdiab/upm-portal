@@ -194,8 +194,10 @@ infra/
   compose/          Dockerfiles + docker-compose.dev.yml (+ Traefik)
   observability/    Prometheus config (Grafana dashboards: Phase 4)
 docs/
-  orientation.md       — START HERE: run modes, command anatomy, where data lives, DevOps handoff, ClickHouse analysis
+  user-guide.md        — how to USE each part (Ingest/Jobs/Dashboards/Explore) on the real CS/PS/sites data
+  orientation.md       — run modes, command anatomy, where data lives, DevOps handoff, ClickHouse analysis
   how-it-all-works.md  — the plain-language architecture tour
+  milestones/          — what shipped when (0001 foundation, 0002 charts+maps)
   architecture-plan.md · adr/*.md · runbook-recovery.md
 ```
 
