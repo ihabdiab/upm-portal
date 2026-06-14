@@ -209,7 +209,7 @@ def _geo_dashboard_def(table: str) -> dict:
                 "query": {"table": table, "columns": [], "limit": 5000},
                 "viz": {"lat": "lat", "lon": "lon", "weight": "traffic_3g", "layer": "points",
                         "tooltip": ["site", "governorate", "traffic_3g", "drops_3g"]},
-                "grid": {"x": 0, "y": 0, "w": 8, "h": 9},
+                "grid": {"x": 0, "y": 0, "w": 12, "h": 15},
             },
             {
                 "id": "bar_gov", "type": "bar", "title": "CS traffic (3G) by governorate",
@@ -219,7 +219,7 @@ def _geo_dashboard_def(table: str) -> dict:
                           "groupBy": ["governorate"], "sort": [{"col": "traffic", "dir": "desc"}],
                           "limit": 25},
                 "viz": {"x": "governorate", "y": "traffic"},
-                "grid": {"x": 8, "y": 0, "w": 4, "h": 9},
+                "grid": {"x": 0, "y": 15, "w": 6, "h": 8},
             },
             {
                 "id": "tbl_sites", "type": "table", "title": "Per-site detail",
@@ -227,7 +227,7 @@ def _geo_dashboard_def(table: str) -> dict:
                 "query": {"table": table, "columns": [],
                           "sort": [{"col": "traffic_3g", "dir": "desc"}], "limit": 100},
                 "viz": {},
-                "grid": {"x": 0, "y": 9, "w": 12, "h": 6},
+                "grid": {"x": 6, "y": 15, "w": 6, "h": 8},
             },
         ],
     }

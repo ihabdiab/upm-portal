@@ -4,6 +4,8 @@ import Map, { NavigationControl, useControl } from "react-map-gl/maplibre";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { ScatterplotLayer } from "@deck.gl/layers";
 import { HeatmapLayer } from "@deck.gl/aggregation-layers";
+import maplibregl from "maplibre-gl";
+import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Widget } from "../../api/types";
 import { getUiConfig } from "../../api/uiConfig";
@@ -15,6 +17,47 @@ const EMPTY_DARK_STYLE: any = {
   sources: {},
   layers: [{ id: "bg", type: "background", paint: { "background-color": "#0b1020" } }],
 };
+
+// Register the pmtiles:// protocol once so a single-file PMTiles basemap (offline-friendly)
+// works without a tile server. Safe to call repeatedly.
+let _pmtilesReady = false;
+function ensurePmtiles() {
+  if (_pmtilesReady) return;
+  try {
+    maplibregl.addProtocol("pmtiles", new Protocol().tile);
+    _pmtilesReady = true;
+  } catch {
+    /* already registered */
+  }
+}
+
+/**
+ * Resolve the configured basemap into a MapLibre style:
+ *  - empty               -> dark canvas (offline, points still render)
+ *  - *.pmtiles URL       -> a Protomaps vector basemap from that single file (offline-capable)
+ *  - any other URL       -> used directly as a style.json
+ */
+async function resolveStyle(url: string | null): Promise<any> {
+  if (!url) return EMPTY_DARK_STYLE;
+  if (url.endsWith(".pmtiles")) {
+    ensurePmtiles();
+    try {
+      const themes: any = await import("protomaps-themes-base");
+      const layersFn = themes.layers || themes.default;
+      return {
+        version: 8,
+        glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+        sources: {
+          protomaps: { type: "vector", url: `pmtiles://${url}`, attribution: "© OpenStreetMap" },
+        },
+        layers: layersFn("protomaps", "light"),
+      };
+    } catch {
+      return EMPTY_DARK_STYLE; // themes/pmtiles failed -> never break the map
+    }
+  }
+  return url;
+}
 
 const num = (v: any) => (typeof v === "number" ? v : Number(v));
 
@@ -44,7 +87,13 @@ export default function MapWidget({
   const [style, setStyle] = useState<any>(EMPTY_DARK_STYLE);
 
   useEffect(() => {
-    getUiConfig().then((c) => setStyle(c.basemap_style_url || EMPTY_DARK_STYLE));
+    let active = true;
+    getUiConfig()
+      .then((c) => resolveStyle(c.basemap_style_url))
+      .then((s) => active && setStyle(s));
+    return () => {
+      active = false;
+    };
   }, []);
 
   const latKey = pickKey(rows, viz.lat, ["latitude", "lat", "y"]);

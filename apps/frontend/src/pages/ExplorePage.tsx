@@ -94,6 +94,9 @@ export default function ExplorePage() {
     return { lat: latCol, lon: lonCol, weight: metricCol || undefined, layer, tooltip: [latCol, lonCol, metricCol].filter(Boolean) };
   }, [mode, latCol, lonCol, metricCol, metricAlias, layer]);
 
+  // Make the preview map large: full width + most of the viewport height.
+  const mapH = Math.max(560, Math.round((typeof window !== "undefined" ? window.innerHeight : 900) * 0.72));
+
   async function preview() {
     setBusy(true);
     setMsg(null);
@@ -275,7 +278,7 @@ export default function ExplorePage() {
               widget={{ id: "explore", type: "map" } as any}
               rows={rows}
               viz={previewViz}
-              height={420}
+              height={mapH}
             />
           </CardContent>
         </Card>
