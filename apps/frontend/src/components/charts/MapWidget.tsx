@@ -3,7 +3,7 @@ import { Box, Typography } from "@mui/material";
 import Map, { NavigationControl, useControl } from "react-map-gl/maplibre";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { ScatterplotLayer } from "@deck.gl/layers";
-import { HeatmapLayer } from "@deck.gl/aggregation-layers";
+import { GridLayer, HeatmapLayer, HexagonLayer } from "@deck.gl/aggregation-layers";
 import maplibregl from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -128,40 +128,61 @@ export default function MapWidget({
     );
   }
 
-  const weightKey = viz.weight || viz.colorBy;
-  const weights = weightKey ? points.map((p) => num(p[weightKey])).filter(Number.isFinite) : [];
-  const wMin = weights.length ? Math.min(...weights) : 0;
-  const wMax = weights.length ? Math.max(...weights) : 1;
-  const norm = (v: number) => (wMax > wMin ? (v - wMin) / (wMax - wMin) : 0.5);
+  // Color encodes viz.colorBy (falls back to viz.weight); size encodes viz.sizeBy.
+  const colorKey = viz.colorBy || viz.weight;
+  const sizeKey = viz.sizeBy || viz.weight;
+  const span = (key?: string) => {
+    const vals = key ? points.map((p) => num(p[key])).filter(Number.isFinite) : [];
+    const lo = vals.length ? Math.min(...vals) : 0;
+    const hi = vals.length ? Math.max(...vals) : 1;
+    return (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
+  };
+  const cNorm = span(colorKey);
+  const sNorm = span(sizeKey);
+  const radiusM = Number(viz.radius) || 6000; // meters, for hexbin/grid cells
+  // Sequential blue color range for aggregation layers (Kepler-style).
+  const COLOR_RANGE: any = [
+    [239, 243, 255], [189, 215, 231], [107, 174, 214], [49, 130, 189], [8, 81, 156], [8, 48, 107],
+  ];
+  const aggProps: any = {
+    id: `${widget.id}-agg`,
+    data: points,
+    getPosition: (d: any) => [d._lon, d._lat],
+    getColorWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1),
+    colorAggregation: "SUM",
+    colorRange: COLOR_RANGE,
+    extruded: false,
+    pickable: true,
+    opacity: 0.82,
+  };
 
-  const layers =
-    viz.layer === "heatmap"
-      ? [
-          new HeatmapLayer({
-            id: `${widget.id}-heat`,
-            data: points,
-            getPosition: (d: any) => [d._lon, d._lat],
-            getWeight: (d: any) => (weightKey ? num(d[weightKey]) || 0 : 1),
-            radiusPixels: 40,
-          }),
-        ]
-      : [
-          new ScatterplotLayer({
-            id: `${widget.id}-pts`,
-            data: points,
-            getPosition: (d: any) => [d._lon, d._lat],
-            getFillColor: (d: any) =>
-              weightKey ? [...ramp(norm(num(d[weightKey]))), 200] : [67, 85, 185, 200],
-            getRadius: (d: any) => (weightKey ? 6 + norm(num(d[weightKey])) * 18 : 8),
-            radiusUnits: "pixels",
-            pickable: true,
-            stroked: true,
-            getLineColor: [255, 255, 255, 120],
-            lineWidthMinPixels: 0.5,
-          }),
-        ];
+  let layers: any[];
+  if (viz.layer === "heatmap") {
+    layers = [new HeatmapLayer({
+      id: `${widget.id}-heat`, data: points,
+      getPosition: (d: any) => [d._lon, d._lat],
+      getWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1),
+      radiusPixels: 40,
+    })];
+  } else if (viz.layer === "hexbin") {
+    layers = [new HexagonLayer({ ...aggProps, radius: radiusM })];
+  } else if (viz.layer === "grid") {
+    layers = [new GridLayer({ ...aggProps, cellSize: radiusM })];
+  } else {
+    layers = [new ScatterplotLayer({
+      id: `${widget.id}-pts`, data: points,
+      getPosition: (d: any) => [d._lon, d._lat],
+      getFillColor: (d: any) => (colorKey ? [...ramp(cNorm(num(d[colorKey]))), 210] : [67, 85, 185, 210]),
+      getRadius: (d: any) => (sizeKey ? 6 + sNorm(num(d[sizeKey])) * 18 : 8),
+      radiusUnits: "pixels",
+      pickable: true,
+      stroked: true,
+      getLineColor: [255, 255, 255, 120],
+      lineWidthMinPixels: 0.5,
+    })];
+  }
 
-  const tooltipCols: string[] = viz.tooltip || [latKey, lonKey, weightKey].filter(Boolean);
+  const tooltipCols: string[] = viz.tooltip || [latKey, lonKey, colorKey].filter(Boolean);
   const getTooltip = ({ object }: any) =>
     object && {
       html: tooltipCols

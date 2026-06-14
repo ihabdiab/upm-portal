@@ -44,7 +44,8 @@ export default function ExplorePage() {
   const [lonCol, setLonCol] = useState("");
   const [metricCol, setMetricCol] = useState("");
   const [aggFn, setAggFn] = useState("sum");
-  const [layer, setLayer] = useState<"points" | "heatmap">("points");
+  const [layer, setLayer] = useState<"points" | "heatmap" | "hexbin" | "grid">("points");
+  const [radiusKm, setRadiusKm] = useState(6);
 
   const [rows, setRows] = useState<any[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,11 +89,12 @@ export default function ExplorePage() {
   }, [mode, baseTable, geoTable, baseJoinCol, geoJoinCol, latCol, lonCol, metricCol, aggFn, metricAlias]);
 
   const previewViz = useMemo(() => {
+    const radius = radiusKm * 1000;
     if (mode === "join") {
-      return { lat: "lat", lon: "lon", weight: metricCol ? metricAlias : "n", layer, tooltip: ["site", metricCol ? metricAlias : "n"] };
+      return { lat: "lat", lon: "lon", weight: metricCol ? metricAlias : "n", layer, radius, tooltip: ["site", metricCol ? metricAlias : "n"] };
     }
-    return { lat: latCol, lon: lonCol, weight: metricCol || undefined, layer, tooltip: [latCol, lonCol, metricCol].filter(Boolean) };
-  }, [mode, latCol, lonCol, metricCol, metricAlias, layer]);
+    return { lat: latCol, lon: lonCol, weight: metricCol || undefined, layer, radius, tooltip: [latCol, lonCol, metricCol].filter(Boolean) };
+  }, [mode, latCol, lonCol, metricCol, metricAlias, layer, radiusKm]);
 
   // Make the preview map large: full width + most of the viewport height.
   const mapH = Math.max(560, Math.round((typeof window !== "undefined" ? window.innerHeight : 900) * 0.72));
@@ -254,7 +256,15 @@ export default function ExplorePage() {
               <ToggleButtonGroup size="small" exclusive value={layer} onChange={(_, v) => v && setLayer(v)}>
                 <ToggleButton value="points">Points</ToggleButton>
                 <ToggleButton value="heatmap">Heatmap</ToggleButton>
+                <ToggleButton value="hexbin">Hexbin</ToggleButton>
+                <ToggleButton value="grid">Grid</ToggleButton>
               </ToggleButtonGroup>
+              {(layer === "hexbin" || layer === "grid") && (
+                <TextField
+                  type="number" label="Cell size (km)" value={radiusKm} sx={{ width: 130 }}
+                  onChange={(e) => setRadiusKm(Math.max(1, Number(e.target.value) || 1))}
+                />
+              )}
               <Button variant="contained" onClick={preview} disabled={busy}>Preview on map</Button>
             </Stack>
 
