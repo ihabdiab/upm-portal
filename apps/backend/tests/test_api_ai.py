@@ -1,0 +1,115 @@
+"""AI assistant tests using the mock provider (no real LLM needed): the tool loop runs a
+read-only SQL answer and an agent 'save' (create_dashboard)."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("UPM_DATABASE_URL", f"sqlite+pysqlite:///{tmp_path / 'control.sqlite3'}")
+    monkeypatch.setenv("UPM_DUCKDB_PATH", str(tmp_path / "analytics.duckdb"))
+    monkeypatch.setenv("UPM_LANDING_DIR", str(tmp_path / "landing"))
+    monkeypatch.setenv("UPM_UPLOAD_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("UPM_SECRET_KEY", "ai-test-key")
+    monkeypatch.setenv("UPM_LLM_PROVIDER", "mock")
+    monkeypatch.delenv("UPM_REDIS_URL", raising=False)
+
+    from upm_backend.config import get_settings
+    from upm_control_plane import reset_engine, session_scope
+    from upm_control_plane.bootstrap import init_db
+    from upm_control_plane.crypto import reset_cache
+    from upm_dataplane import reset_gateway
+
+    get_settings.cache_clear()
+    reset_engine()
+    reset_gateway()
+    reset_cache()
+
+    from upm_backend.seed import seed_users_and_project
+
+    init_db()
+    with session_scope() as session:
+        seed_users_and_project(session)
+    from upm_backend.main import create_app
+
+    with TestClient(create_app()) as c:
+        yield c
+    reset_engine()
+    reset_gateway()
+    get_settings.cache_clear()
+
+
+def _auth(client, email="builder@upm.com", password="builder12345"):
+    r = client.post("/api/auth/login", json={"email": email, "password": password})
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def _load(client, h):
+    csv = b"region,traffic\nNorth,10\nNorth,30\nSouth,20\n"
+    up = client.post("/api/ingest/uploads", headers=h, files={"file": ("t.csv", csv, "text/csv")})
+    job = client.post("/api/jobs", headers=h, json={
+        "name": "load_t", "source": {"kind": "csv", "upload_id": up.json()["id"], "columns": []},
+        "target_table": "t", "schedule": {"every": "1d"}, "load_mode": "full",
+    })
+    client.post(f"/api/jobs/{job.json()['id']}/run", headers=h)
+
+
+def test_status_reports_provider(client):
+    s = client.get("/api/ai/status", headers=_auth(client)).json()
+    assert s["enabled"] is True and s["provider"] == "mock"
+
+
+def test_agent_runs_readonly_sql(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    _load(client, h)
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="c1", name="run_readonly_sql",
+                                       args={"sql": 'SELECT count(*) AS n FROM "t"'})]),
+        LLMResult(text="There are 3 rows."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "how many rows in t?"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "3 rows" in body["reply"]
+    sql_actions = [a for a in body["actions"] if a["kind"] == "sql"]
+    assert sql_actions and sql_actions[0]["rows"][0]["n"] == 3
+
+
+def test_agent_can_create_dashboard(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    _load(client, h)
+    pid = client.get("/api/projects", headers=h).json()[0]["id"]
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="c2", name="create_dashboard", args={
+            "name": "AI Dash", "project_id": pid,
+            "widgets": [{"id": "w1", "type": "bar", "title": "by region",
+                         "source": {"table": "t"},
+                         "query": {"table": "t", "aggregations": [{"fn": "sum", "col": "traffic", "as": "v"}],
+                                   "groupBy": ["region"]}, "viz": {"x": "region", "y": "v"},
+                         "grid": {"x": 0, "y": 0, "w": 6, "h": 6}}],
+        })]),
+        LLMResult(text="Built the dashboard."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "build a dashboard of traffic by region"})
+    assert r.status_code == 200, r.text
+    created = [a for a in r.json()["actions"] if a["kind"] == "created_dashboard"]
+    assert created
+    dashboards = client.get(f"/api/projects/{pid}/dashboards", headers=h).json()
+    assert any(d["name"] == "AI Dash" for d in dashboards)
+
+
+def test_chat_503_when_disabled(client, monkeypatch):
+    monkeypatch.setenv("UPM_LLM_PROVIDER", "none")
+    from upm_backend.config import get_settings
+    get_settings.cache_clear()
+    h = _auth(client)
+    r = client.post("/api/ai/chat", headers=h, json={"message": "hi"})
+    assert r.status_code == 503
+    get_settings.cache_clear()

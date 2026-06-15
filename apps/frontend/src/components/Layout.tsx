@@ -28,7 +28,9 @@ import WorkHistoryOutlinedIcon from "@mui/icons-material/WorkHistoryOutlined";
 import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
+import AssistantDock from "./ai/AssistantDock";
 import { useAuth } from "../auth/AuthContext";
 
 const NAV = [
@@ -39,6 +41,7 @@ const NAV = [
   { to: "/connections", label: "Connections", cap: "job:author", icon: <CableOutlinedIcon /> },
   { to: "/explore", label: "Explore", cap: "job:author", icon: <ExploreOutlinedIcon /> },
   { to: "/wrangle", label: "Wrangle", cap: "job:author", icon: <CleaningServicesOutlinedIcon /> },
+  { to: "/assistant", label: "Assistant", cap: "project:view", icon: <AutoAwesomeOutlinedIcon /> },
 ];
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -160,6 +163,9 @@ export default function Layout({ children }: { children: ReactNode }) {
       <Container maxWidth="xl" sx={{ py: { xs: 2, md: 3 }, flexGrow: 1 }}>
         {children}
       </Container>
+
+      {/* Floating AI assistant, available on every page */}
+      <AssistantDock />
     </Box>
   );
 }

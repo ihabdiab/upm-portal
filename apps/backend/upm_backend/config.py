@@ -45,10 +45,18 @@ class Settings(BaseSettings):
     oracle_password: str | None = None
     allowed_source_schemas: str = "SON"
 
-    # AI proxy (Phase 5)
-    llm_base_url: str | None = None
+    # AI assistant. provider: anthropic | openai (OpenAI-compatible, e.g. on-prem Qwen) | none.
+    llm_provider: str = "none"
+    llm_base_url: str | None = None       # openai-compat base (…/v1) or override Anthropic base
     llm_api_key: str | None = None
-    llm_model: str = "qwen3"
+    llm_model: str = "claude-sonnet-4-6"  # anthropic default; for Qwen set your model name
+    llm_max_tokens: int = 1500
+    llm_max_steps: int = 6                 # tool-calling loop cap
+    llm_sql_row_cap: int = 2000            # cap on rows the agent's SQL tool returns
+
+    @property
+    def ai_enabled(self) -> bool:
+        return self.llm_provider in ("anthropic", "openai") and bool(self.llm_api_key or self.llm_base_url)
 
     # Web
     cors_origins: str = "*"

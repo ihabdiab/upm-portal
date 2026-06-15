@@ -1,0 +1,191 @@
+"""Tools the assistant may call. All read paths are SELECT-only + capped; the two "save"
+tools require the matching capability and go through the normal job/dashboard creation
+(never a raw write to DuckDB). Every executed tool is auditable.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy.orm import Session
+from upm_control_plane.models import Dashboard, TableRegistry
+from upm_sql_tools.validate import SqlValidationError, assert_select_only
+
+from upm_backend.audit import record_audit
+from upm_backend.config import Settings
+from upm_backend.deps import UserContext
+
+TOOL_DEFS: list[dict] = [
+    {
+        "name": "list_tables",
+        "description": "List the DuckDB tables available to query (name, row count, freshness).",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "describe_table",
+        "description": "Get the columns and types of one table.",
+        "parameters": {
+            "type": "object",
+            "properties": {"table": {"type": "string"}},
+            "required": ["table"],
+        },
+    },
+    {
+        "name": "run_readonly_sql",
+        "description": "Run a single read-only DuckDB SELECT over the available tables and return rows.",
+        "parameters": {
+            "type": "object",
+            "properties": {"sql": {"type": "string", "description": "a single SELECT statement"}},
+            "required": ["sql"],
+        },
+    },
+    {
+        "name": "propose_chart",
+        "description": "Propose a dashboard widget (chart) spec for the user to review; does not save.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "type": {"type": "string", "description": "line|bar|area|pie|scatter|kpi|table"},
+                "table": {"type": "string"},
+                "query": {"type": "object", "description": "structured query (aggregations/groupBy/...)"},
+                "viz": {"type": "object"},
+            },
+            "required": ["type", "table", "query"],
+        },
+    },
+    {
+        "name": "create_transform_job",
+        "description": "Create + run a DuckDB transform job that materializes a new table from a SELECT.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "sql": {"type": "string"},
+                "target_table": {"type": "string"},
+            },
+            "required": ["sql", "target_table"],
+        },
+    },
+    {
+        "name": "create_dashboard",
+        "description": "Create a dashboard with widgets in a project the user can access.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "project_id": {"type": "integer"},
+                "widgets": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["name", "project_id", "widgets"],
+        },
+    },
+]
+
+
+@dataclass
+class ToolContext:
+    ctx: UserContext
+    session: Session
+    services: Any
+    settings: Settings
+    actions: list[dict]  # structured results surfaced to the UI
+
+
+def _visible_tables(session: Session) -> list[TableRegistry]:
+    return (
+        session.query(TableRegistry)
+        .filter(TableRegistry.is_visible.is_(True))
+        .order_by(TableRegistry.table_name)
+        .all()
+    )
+
+
+def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
+    """Execute a tool; return a compact string for the model. Side data goes to tc.actions."""
+    try:
+        if name == "list_tables":
+            rows = [{"table": r.table_name, "rows": r.row_count,
+                     "fresh_at": str(r.last_load_succeeded_at)} for r in _visible_tables(tc.session)]
+            return json.dumps(rows)
+
+        if name == "describe_table":
+            table = args.get("table", "")
+            if tc.session.get(TableRegistry, table) is None:
+                return f"error: unknown table {table!r}"
+            cols = tc.services.gateway.table_columns(table)
+            return json.dumps([{"name": c.name, "type": c.type} for c in cols])
+
+        if name == "run_readonly_sql":
+            sql = args.get("sql", "")
+            try:
+                assert_select_only(sql, dialect="duckdb")
+            except SqlValidationError as e:
+                return f"error: {e}"
+            cap = tc.settings.llm_sql_row_cap
+            try:
+                cols, rows = tc.services.gateway.execute_read(f"SELECT * FROM ({sql}) LIMIT {cap}", [])
+            except Exception as e:  # noqa: BLE001
+                return f"error running sql: {e}"
+            rows = jsonable_encoder(rows)
+            tc.actions.append({"kind": "sql", "sql": sql, "columns": cols, "rows": rows[:200]})
+            preview = rows[:30]
+            return json.dumps({"columns": cols, "row_count": len(rows), "rows": preview})
+
+        if name == "propose_chart":
+            widget = {
+                "id": f"ai_{len(tc.actions)}",
+                "type": args.get("type", "bar"),
+                "title": args.get("title", "AI chart"),
+                "source": {"table": args["table"]},
+                "query": {**args.get("query", {}), "table": args["table"]},
+                "viz": args.get("viz", {}),
+                "grid": {"x": 0, "y": 0, "w": 6, "h": 6},
+            }
+            tc.actions.append({"kind": "proposed_widget", "widget": widget})
+            return "proposed a chart for the user to review"
+
+        if name == "create_transform_job":
+            if "job:author" not in tc.ctx.capabilities:
+                return "error: you lack the job:author capability"
+            from upm_backend.realdata import create_duckdb_query_job
+            try:
+                assert_select_only(args["sql"], dialect="duckdb")
+            except SqlValidationError as e:
+                return f"error: {e}"
+            target = args["target_table"]
+            job_id = create_duckdb_query_job(
+                tc.session, name=args.get("name") or f"ai_{target}",
+                sql=args["sql"], target_table=target, created_by=tc.ctx.user.id,
+            )
+            tc.session.commit()
+            result = tc.services.job_runner.run(job_id)
+            record_audit(tc.session, actor_id=tc.ctx.user.id, action="ai_create",
+                         entity_type="job_config", entity_id=job_id)
+            tc.actions.append({"kind": "created_job", "job_id": job_id, "table": target})
+            return f"created + ran transform job -> table {target!r}: {json.dumps(result, default=str)}"
+
+        if name == "create_dashboard":
+            if "dashboard:author" not in tc.ctx.capabilities:
+                return "error: you lack the dashboard:author capability"
+            pid = int(args["project_id"])
+            if not tc.ctx.is_admin and pid not in tc.ctx.memberships:
+                return "error: no access to that project"
+            definition = {"version": 1, "layout": {"cols": 12, "rowHeight": 40},
+                          "widgets": args.get("widgets", [])}
+            dash = Dashboard(project_id=pid, name=args.get("name", "AI dashboard"),
+                             definition=definition, version=1, created_by=tc.ctx.user.id)
+            tc.session.add(dash)
+            tc.session.flush()
+            record_audit(tc.session, actor_id=tc.ctx.user.id, action="ai_create",
+                         entity_type="dashboard", entity_id=dash.id)
+            tc.actions.append({"kind": "created_dashboard", "dashboard_id": dash.id,
+                               "project_id": pid})
+            return f"created dashboard {dash.id} in project {pid}"
+
+        return f"error: unknown tool {name}"
+    except Exception as e:  # noqa: BLE001 - never crash the loop; report to the model
+        return f"error: {e}"

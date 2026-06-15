@@ -16,6 +16,10 @@ x-backend-env: &backend-env
   UPM_SECRET_KEY: ${UPM_SECRET_KEY:-dev-insecure-secret-key-change-me}
   UPM_STALE_K: ${UPM_STALE_K:-2.0}
   UPM_BASEMAP_STYLE_URL: ${UPM_BASEMAP_STYLE_URL:-}
+  UPM_LLM_PROVIDER: ${UPM_LLM_PROVIDER:-none}
+  UPM_LLM_API_KEY: ${UPM_LLM_API_KEY:-}
+  UPM_LLM_BASE_URL: ${UPM_LLM_BASE_URL:-}
+  UPM_LLM_MODEL: ${UPM_LLM_MODEL:-claude-sonnet-4-6}
 
 services:
   postgres:
