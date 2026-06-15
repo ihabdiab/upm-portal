@@ -16,6 +16,7 @@ import IngestWizardPage from "./pages/IngestWizardPage";
 
 // Explore pulls in deck.gl + maplibre — load it only when visited.
 const ExplorePage = lazy(() => import("./pages/ExplorePage"));
+const WranglePage = lazy(() => import("./pages/WranglePage"));
 
 export default function App() {
   const { me, loading, has } = useAuth();
@@ -59,6 +60,16 @@ export default function App() {
             element={
               <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", height: "60vh" }}><CircularProgress /></Box>}>
                 <ExplorePage />
+              </Suspense>
+            }
+          />
+        )}
+        {canAuthorJobs && (
+          <Route
+            path="/wrangle"
+            element={
+              <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", height: "60vh" }}><CircularProgress /></Box>}>
+                <WranglePage />
               </Suspense>
             }
           />
