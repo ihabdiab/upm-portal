@@ -129,6 +129,49 @@ def cmd_cs_demo(args: argparse.Namespace) -> None:
     print("Real-CS dashboard built. Start the API and log in as admin@upm.com / admin12345")
 
 
+def cmd_geo_demo(args: argparse.Namespace) -> None:
+    """Geospatial demo: ingest CS + sites (latin-1), join to a geo table, build a map dashboard."""
+    apply_runtime_env(get_settings())
+    _init_schema()
+    from upm_control_plane import session_scope
+    from upm_dataplane import get_gateway
+    from upm_ingestion.orchestrator import run_job_inline
+
+    from upm_backend.realdata import (
+        build_geo_dashboard,
+        create_csv_job,
+        create_duckdb_query_job,
+        geo_join_sql,
+    )
+    from upm_backend.seed import seed_users_and_project
+
+    with session_scope() as session:
+        users, project = seed_users_and_project(session)
+        admin_id = users["admin@upm.com"].id
+        cs_job = create_csv_job(session, path=args.cs, table="cs_cell", job_name="load_cs_cell",
+                                created_by=admin_id)
+        sites_job = create_csv_job(session, path=args.sites, table="sites", job_name="load_sites",
+                                   created_by=admin_id)
+        geo_job = create_duckdb_query_job(
+            session, name="derive_cs_cell_geo",
+            sql=geo_join_sql("cs_cell", "sites"), target_table="cs_cell_geo", created_by=admin_id,
+        )
+        build_geo_dashboard(session, project.id, admin_id, "cs_cell_geo")
+
+    gw = get_gateway()
+    try:
+        # Order matters: materialize the base tables before the join transform runs.
+        cs = run_job_inline(cs_job, gateway=gw)
+        sites = run_job_inline(sites_job, gateway=gw)
+        geo = run_job_inline(geo_job, gateway=gw)
+    finally:
+        gw.close()
+    print(f"cs_cell: {cs['rows_written']} rows · sites: {sites['rows_written']} rows "
+          f"(latin-1) · cs_cell_geo: {geo['row_count']} mapped sites")
+    print("Start the API + frontend, then open the 'CS Sites Map (geospatial)' dashboard,")
+    print("or go to Explore to build your own. Login: admin@upm.com / admin12345")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="upm", description="UPM platform CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -158,6 +201,14 @@ def main() -> None:
     )
     cs.add_argument("--table", default="cs_cell")
     cs.set_defaults(func=cmd_cs_demo)
+
+    geo = sub.add_parser("geo-demo", help="ingest CS + sites + join -> map dashboard (geospatial)")
+    geo.add_argument(
+        "--cs", default="oracle-sample-data/CS+and+PS+cell+samples/CS_CELL_SAMPLE.csv",
+        help="path to CS_CELL_SAMPLE.csv",
+    )
+    geo.add_argument("--sites", default="oracle-sample-data/sites.csv", help="path to sites.csv")
+    geo.set_defaults(func=cmd_geo_demo)
 
     args = parser.parse_args()
     args.func(args)

@@ -37,3 +37,13 @@ infra/compose/secrets/*
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local geo / basemap source files — large; tile to .pmtiles instead (see apps/frontend/public/basemaps)
+egypt base map/
+*.gpkg
+*.gpkg.zip
+*.pmtiles
+*.mbtiles
+
+# Stray root npm lockfile (the real one is apps/frontend/package-lock.json)
+/package-lock.json

@@ -20,6 +20,7 @@ class InferredSchema(BaseModel):
     columns: list[InferredColumn] = Field(default_factory=list)
     delimiter: str | None = None
     has_header: bool | None = None
+    encoding: str | None = None  # auto-detected: utf-8 | latin-1 | utf-16
     row_estimate: int | None = None
     sample_rows: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

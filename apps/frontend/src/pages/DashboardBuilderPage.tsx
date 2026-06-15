@@ -11,9 +11,11 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -23,8 +25,9 @@ import AddIcon from "@mui/icons-material/Add";
 import { api } from "../api/client";
 import type { ProjectOut, TableSummary, Widget } from "../api/types";
 import WidgetRenderer, { effectiveViz } from "../components/WidgetRenderer";
+import { CHART_TYPES } from "../components/charts/util";
 
-const TYPES = ["line", "bar", "area", "pie", "scatter", "kpi", "table"];
+const TYPES = [...CHART_TYPES, "kpi", "table"];
 const AGG_FNS = ["sum", "avg", "min", "max", "count", "count_distinct", "median", "stddev"];
 
 function blankWidget(): Widget {
@@ -33,7 +36,7 @@ function blankWidget(): Widget {
     type: "bar",
     title: "New widget",
     source: { table: "" },
-    query: { aggregations: [], groupBy: [], sort: [], limit: 1000 },
+    query: { columns: [], aggregations: [], groupBy: [], sort: [], limit: 1000 },
     viz: {},
     grid: { x: 0, y: 0, w: 6, h: 5 },
   } as Widget;
@@ -52,6 +55,9 @@ export default function DashboardBuilderPage() {
   const [colsByTable, setColsByTable] = useState<Record<string, string[]>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Per-widget: render the live preview as a raw result table instead of the chart,
+  // so you can inspect the query output and judge which chart type fits.
+  const [tablePreview, setTablePreview] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     api.get<ProjectOut[]>("/projects").then(({ data }) => setProjects(data));
@@ -153,7 +159,15 @@ export default function DashboardBuilderPage() {
                       {tables.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
                     </TextField>
 
-                    <Divider textAlign="left"><Typography variant="caption">Aggregations</Typography></Divider>
+                    <Divider textAlign="left"><Typography variant="caption">Data — pick ONE of the two ways</Typography></Divider>
+                    <TextField select label="Raw columns (no aggregation)"
+                      SelectProps={{ multiple: true }} value={(w.query.columns ?? []) as string[]}
+                      onChange={(e) => updateQuery(i, { columns: e.target.value as any })}
+                      helperText="Use when the data is already one row per point (e.g. DATE_ID + a KPI per row). First pick = X axis, second = Y. Leave empty if you aggregate below.">
+                      {cols.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                    </TextField>
+
+                    <Divider textAlign="left"><Typography variant="caption">… or Aggregations (collapse many rows per point)</Typography></Divider>
                     {aggs.map((a, ai) => (
                       <Stack key={ai} direction="row" spacing={1} alignItems="center">
                         <TextField select label="fn" value={a.fn} sx={{ width: 130 }}
@@ -195,22 +209,45 @@ export default function DashboardBuilderPage() {
                     </Stack>
 
                     <Divider textAlign="left"><Typography variant="caption">Visualization (auto-mapped from the query — override only if needed)</Typography></Divider>
-                    {w.type === "kpi" ? (
+                    {w.type === "kpi" && (
                       <Stack direction="row" spacing={2}>
                         <TextField label="Value field" value={w.viz.value ?? ""} placeholder={auto.value} helperText={!w.viz.value ? `auto: ${auto.value}` : " "} onChange={(e) => updateViz(i, { value: e.target.value })} sx={{ width: 160 }} />
                         <TextField label="Unit" value={w.viz.unit ?? ""} onChange={(e) => updateViz(i, { unit: e.target.value })} sx={{ width: 120 }} />
                         <TextField label="Precision" type="number" value={w.viz.precision ?? 2} onChange={(e) => updateViz(i, { precision: Number(e.target.value) })} sx={{ width: 120 }} />
                       </Stack>
-                    ) : w.type !== "table" ? (
+                    )}
+                    {w.type === "gauge" && (
                       <Stack direction="row" spacing={2}>
-                        <TextField label="X / name" value={w.viz.x ?? ""} placeholder={auto.x ?? ""} helperText={!w.viz.x && auto.x ? `auto: ${auto.x}` : " "} onChange={(e) => updateViz(i, { x: e.target.value })} sx={{ width: 160 }} />
-                        <TextField label="Y / value" value={w.viz.y ?? ""} placeholder={auto.y ?? ""} helperText={!w.viz.y && auto.y ? `auto: ${auto.y}` : " "} onChange={(e) => updateViz(i, { y: e.target.value })} sx={{ width: 160 }} />
-                        {(w.type === "line" || w.type === "area") && (
-                          <TextField label="Series" value={w.viz.series ?? ""} placeholder={auto.series ?? ""} helperText={!w.viz.series && auto.series ? `auto: ${auto.series}` : " "} onChange={(e) => updateViz(i, { series: e.target.value })} sx={{ width: 160 }} />
+                        <TextField label="Value field" value={w.viz.value ?? ""} placeholder={auto.value} onChange={(e) => updateViz(i, { value: e.target.value })} sx={{ width: 160 }} />
+                        <TextField label="Min" type="number" value={w.viz.min ?? ""} onChange={(e) => updateViz(i, { min: e.target.value === "" ? undefined : Number(e.target.value) })} sx={{ width: 100 }} />
+                        <TextField label="Max" type="number" value={w.viz.max ?? ""} onChange={(e) => updateViz(i, { max: e.target.value === "" ? undefined : Number(e.target.value) })} sx={{ width: 100 }} />
+                        <TextField label="Unit" value={w.viz.unit ?? ""} onChange={(e) => updateViz(i, { unit: e.target.value })} sx={{ width: 100 }} />
+                      </Stack>
+                    )}
+                    {w.type === "heatmap" && (
+                      <Stack direction="row" spacing={2}>
+                        <TextField label="X category" value={w.viz.x ?? ""} placeholder={auto.x ?? ""} onChange={(e) => updateViz(i, { x: e.target.value })} sx={{ width: 150 }} />
+                        <TextField label="Y category" value={w.viz.y ?? ""} onChange={(e) => updateViz(i, { y: e.target.value })} sx={{ width: 150 }} />
+                        <TextField label="Value field" value={w.viz.value ?? ""} placeholder={auto.value} onChange={(e) => updateViz(i, { value: e.target.value })} sx={{ width: 150 }} />
+                      </Stack>
+                    )}
+                    {w.type === "table" && (
+                      <Typography variant="caption" color="text.secondary">Table shows the query result columns directly.</Typography>
+                    )}
+                    {!["kpi", "gauge", "heatmap", "table"].includes(w.type) && (
+                      <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems="center">
+                        <TextField label="X / name" value={w.viz.x ?? ""} placeholder={auto.x ?? ""} helperText={!w.viz.x && auto.x ? `auto: ${auto.x}` : " "} onChange={(e) => updateViz(i, { x: e.target.value })} sx={{ width: 150 }} />
+                        <TextField label="Y / value" value={w.viz.y ?? ""} placeholder={auto.y ?? ""} helperText={!w.viz.y && auto.y ? `auto: ${auto.y}` : " "} onChange={(e) => updateViz(i, { y: e.target.value })} sx={{ width: 150 }} />
+                        {["line", "area", "sunburst"].includes(w.type) && (
+                          <TextField label="Series" value={w.viz.series ?? ""} placeholder={auto.series ?? ""} helperText={!w.viz.series && auto.series ? `auto: ${auto.series}` : " "} onChange={(e) => updateViz(i, { series: e.target.value })} sx={{ width: 150 }} />
+                        )}
+                        {w.type === "pie" && (
+                          <FormControlLabel control={<Switch size="small" checked={!!w.viz.donut} onChange={(e) => updateViz(i, { donut: e.target.checked })} />} label={<Typography variant="caption">donut</Typography>} />
+                        )}
+                        {["bar", "area"].includes(w.type) && (
+                          <FormControlLabel control={<Switch size="small" checked={!!w.viz.stack} onChange={(e) => updateViz(i, { stack: e.target.checked })} />} label={<Typography variant="caption">stacked</Typography>} />
                         )}
                       </Stack>
-                    ) : (
-                      <Typography variant="caption" color="text.secondary">Table shows the query result columns directly.</Typography>
                     )}
 
                     <Divider textAlign="left"><Typography variant="caption">Layout</Typography></Divider>
@@ -228,10 +265,26 @@ export default function DashboardBuilderPage() {
                 </Box>
 
                 <Box sx={{ width: { xs: "100%", md: 380 }, minHeight: 260 }}>
-                  <Typography variant="caption" color="text.secondary">Live preview</Typography>
+                  <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography variant="caption" color="text.secondary">Live preview</Typography>
+                    <FormControlLabel
+                      labelPlacement="start"
+                      label={<Typography variant="caption" color="text.secondary">view result as table</Typography>}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={!!tablePreview[w.id]}
+                          onChange={(e) => setTablePreview((t) => ({ ...t, [w.id]: e.target.checked }))}
+                        />
+                      }
+                    />
+                  </Stack>
                   {w.source.table ? (
                     <Box sx={{ height: 260 }}>
-                      <WidgetRenderer widget={w} height={260} />
+                      <WidgetRenderer
+                        widget={tablePreview[w.id] ? { ...w, type: "table" } : w}
+                        height={260}
+                      />
                     </Box>
                   ) : (
                     <Card variant="outlined" sx={{ height: 260, display: "grid", placeItems: "center" }}>

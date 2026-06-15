@@ -27,3 +27,13 @@ def test_infer_csv_semicolon(tmp_path):
     schema = infer_csv(p)
     assert schema.delimiter == ";"
     assert {c.name for c in schema.columns} == {"a", "b"}
+
+
+def test_infer_csv_latin1_encoding(tmp_path):
+    # A non-UTF-8 file (like the real sites.csv) must still infer + read cleanly.
+    p = tmp_path / "geo.csv"
+    p.write_bytes(b"site,governorate\nALX1,Matr\xe9marina\nCAI1,Cairo\n")  # 0xe9 = latin-1 'e-acute'
+    schema = infer_csv(str(p))
+    assert schema.encoding == "latin-1"
+    assert {c.name for c in schema.columns} == {"site", "governorate"}
+    assert schema.row_estimate == 2

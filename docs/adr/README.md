@@ -15,5 +15,6 @@ files are the split-out, individually-referenceable records.
 | [007](007-load-modes-retention.md) | Load modes + retention per job | Accepted |
 | [008](008-rbac-capabilities.md) | RBAC as capabilities, project-scoped | Accepted |
 | [009](009-frontend-react-mui.md) | Frontend: React + Vite + MUI (M3 theming) | Accepted |
-| [010](010-maps-maplibre-kepler.md) | Maps: MapLibre + Kepler.gl on DuckDB spatial | Accepted |
+| [010](010-maps-maplibre-kepler.md) | Maps: MapLibre + deck.gl (Kepler.gl deferred) | Implemented (P3) |
 | [011](011-ai-openai-compatible-select-only.md) | AI: provider-agnostic, SELECT-only over DuckDB | Accepted |
+| [012](012-charts-echarts.md) | Chart engine: Apache ECharts (replaces Recharts) | Implemented (P3) |

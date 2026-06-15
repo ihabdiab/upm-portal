@@ -60,14 +60,22 @@ class FilterOp(str, Enum):
 
 
 class WidgetType(str, Enum):
+    # Rendered by ECharts (Phase 3) unless noted.
     LINE = "line"
     BAR = "bar"
     AREA = "area"
     PIE = "pie"
     SCATTER = "scatter"
-    KPI = "kpi"
-    TABLE = "table"
-    MAP = "map"
+    HEATMAP = "heatmap"
+    GAUGE = "gauge"
+    RADAR = "radar"
+    FUNNEL = "funnel"
+    BOXPLOT = "boxplot"
+    TREEMAP = "treemap"
+    SUNBURST = "sunburst"
+    KPI = "kpi"      # bespoke MUI tile
+    TABLE = "table"  # bespoke MUI table
+    MAP = "map"      # MapLibre + deck.gl
 
 
 class Capability(str, Enum):
