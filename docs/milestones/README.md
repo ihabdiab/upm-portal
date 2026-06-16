@@ -7,7 +7,8 @@ project's progress is legible without reading git history.
 | # | Milestone | Status |
 |---|-----------|--------|
 | [0001](0001-foundation-phase1-2.md) | Foundation — v1 MVP + Phase 2 (builders, multi-source ingestion, real data) | ✅ Shipped on `main` |
-| [0002](0002-phase3-echarts-maps.md) | Phase 3 — ECharts chart engine + MapLibre/deck.gl geospatial Explore | ✅ Delivered on `feature/phase3-echarts-maps` (pending merge) |
+| [0002](0002-phase3-echarts-maps.md) | Phase 3 — ECharts chart engine + MapLibre/deck.gl geospatial Explore | ✅ Merged to `main` |
+| [0003](0003-viz-wrangle-ai.md) | Visualization + Wrangler + on-prem AI assistant | ✅ Shipped on `main` · tag `v0.3.0-phase3-viz-ai` |
 
 Branch policy: feature work happens on a branch (e.g. `feature/phase3-echarts-maps`); `main` holds
 reviewed, merged milestones.
