@@ -8,21 +8,50 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControlLabel,
+  IconButton,
   MenuItem,
+  Slider,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import ExploreIcon from "@mui/icons-material/Explore";
+import LayersIcon from "@mui/icons-material/Layers";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteIcon from "@mui/icons-material/Delete";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { api } from "../api/client";
 import type { ProjectOut, TableSummary } from "../api/types";
 import MapWidget from "../components/charts/MapWidget";
 
 const AGG_FNS = ["sum", "avg", "max", "min", "count"];
+const LAYER_TYPES = ["points", "heatmap", "hexbin", "grid"];
 const q = (id: string) => `"${id}"`;
 const alias = (s: string) => (s || "metric").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+
+interface MapLayer {
+  id: string;
+  type: string;
+  colorBy: string;
+  sizeBy: string;
+  radiusKm: number;
+  opacity: number;
+  extruded: boolean;
+  elevationScale: number;
+  visible: boolean;
+}
+
+let _lid = 0;
+function newLayer(type = "points"): MapLayer {
+  return { id: `L${++_lid}`, type, colorBy: "", sizeBy: "", radiusKm: 6, opacity: 0.85,
+    extruded: type === "hexbin", elevationScale: 25, visible: true };
+}
 
 /**
  * Geospatial Explore (Phase 3). Analysts map DuckDB data, then SAVE — which (for a join)
@@ -44,8 +73,7 @@ export default function ExplorePage() {
   const [lonCol, setLonCol] = useState("");
   const [metricCol, setMetricCol] = useState("");
   const [aggFn, setAggFn] = useState("sum");
-  const [layer, setLayer] = useState<"points" | "heatmap" | "hexbin" | "grid">("points");
-  const [radiusKm, setRadiusKm] = useState(6);
+  const [layers, setLayers] = useState<MapLayer[]>([newLayer("points")]);
 
   const [rows, setRows] = useState<any[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,16 +116,36 @@ export default function ExplorePage() {
     );
   }, [mode, baseTable, geoTable, baseJoinCol, geoJoinCol, latCol, lonCol, metricCol, aggFn, metricAlias]);
 
-  const previewViz = useMemo(() => {
-    const radius = radiusKm * 1000;
-    if (mode === "join") {
-      return { lat: "lat", lon: "lon", weight: metricCol ? metricAlias : "n", layer, radius, tooltip: ["site", metricCol ? metricAlias : "n"] };
-    }
-    return { lat: latCol, lon: lonCol, weight: metricCol || undefined, layer, radius, tooltip: [latCol, lonCol, metricCol].filter(Boolean) };
-  }, [mode, latCol, lonCol, metricCol, metricAlias, layer, radiusKm]);
+  const defaultMetric = mode === "join" ? (metricCol ? metricAlias : "n") : (metricCol || "");
+  const lat = mode === "join" ? "lat" : latCol;
+  const lon = mode === "join" ? "lon" : lonCol;
+  // Columns available to encode (after a preview we use the real result columns).
+  const resultCols: string[] = rows && rows.length
+    ? Object.keys(rows[0]).filter((k) => k !== lat && k !== lon)
+    : (mode === "join" ? [defaultMetric].filter(Boolean) : baseCols.filter((c) => c !== lat && c !== lon));
+
+  const previewViz = useMemo(() => ({
+    lat, lon,
+    tooltip: mode === "join" ? ["site", defaultMetric].filter(Boolean) : [lat, lon, defaultMetric].filter(Boolean),
+    layers: layers.map((L) => ({
+      layer: L.type,
+      colorBy: L.colorBy || defaultMetric || undefined,
+      sizeBy: L.sizeBy || L.colorBy || defaultMetric || undefined,
+      elevationBy: L.colorBy || defaultMetric || undefined,
+      radius: L.radiusKm * 1000,
+      opacity: L.opacity,
+      extruded: L.extruded,
+      elevationScale: L.elevationScale,
+      visible: L.visible,
+    })),
+  }), [lat, lon, mode, defaultMetric, layers]);
 
   // Make the preview map large: full width + most of the viewport height.
-  const mapH = Math.max(560, Math.round((typeof window !== "undefined" ? window.innerHeight : 900) * 0.72));
+  const mapH = Math.max(600, Math.round((typeof window !== "undefined" ? window.innerHeight : 900) * 0.78));
+
+  function setLayer(i: number, patch: Partial<MapLayer>) {
+    setLayers((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  }
 
   async function preview() {
     setBusy(true);
@@ -252,21 +300,24 @@ export default function ExplorePage() {
               </Stack>
             )}
 
-            <Stack direction="row" spacing={2} alignItems="center">
-              <ToggleButtonGroup size="small" exclusive value={layer} onChange={(_, v) => v && setLayer(v)}>
-                <ToggleButton value="points">Points</ToggleButton>
-                <ToggleButton value="heatmap">Heatmap</ToggleButton>
-                <ToggleButton value="hexbin">Hexbin</ToggleButton>
-                <ToggleButton value="grid">Grid</ToggleButton>
-              </ToggleButtonGroup>
-              {(layer === "hexbin" || layer === "grid") && (
-                <TextField
-                  type="number" label="Cell size (km)" value={radiusKm} sx={{ width: 130 }}
-                  onChange={(e) => setRadiusKm(Math.max(1, Number(e.target.value) || 1))}
-                />
-              )}
-              <Button variant="contained" onClick={preview} disabled={busy}>Preview on map</Button>
-            </Stack>
+            <Box>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                <LayersIcon fontSize="small" color="action" />
+                <Typography variant="subtitle2">Layers</Typography>
+                <Box sx={{ flexGrow: 1 }} />
+                <Button size="small" startIcon={<AddIcon />}
+                  onClick={() => setLayers((ls) => [...ls, newLayer("hexbin")])}>Add layer</Button>
+              </Stack>
+              <Stack spacing={1}>
+                {layers.map((L, i) => (
+                  <LayerRow key={L.id} layer={L} cols={resultCols} canRemove={layers.length > 1}
+                    onChange={(p) => setLayer(i, p)}
+                    onRemove={() => setLayers((ls) => ls.filter((_, j) => j !== i))} />
+                ))}
+              </Stack>
+            </Box>
+
+            <Button variant="contained" onClick={preview} disabled={busy}>Preview on map</Button>
 
             {mode === "join" && sql && (
               <Box component="pre" sx={{ m: 0, p: 1.5, borderRadius: 2, bgcolor: "grey.900", color: "grey.100", fontSize: 12.5, overflow: "auto" }}>
@@ -315,6 +366,67 @@ export default function ExplorePage() {
           </CardContent>
         </Card>
       )}
+    </Box>
+  );
+}
+
+function LayerRow({
+  layer: L, cols, onChange, onRemove, canRemove,
+}: {
+  layer: MapLayer; cols: string[]; canRemove: boolean;
+  onChange: (p: Partial<MapLayer>) => void; onRemove: () => void;
+}) {
+  const agg = L.type === "hexbin" || L.type === "grid";
+  return (
+    <Box sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: 1, opacity: L.visible ? 1 : 0.5 }}>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+        <Tooltip title={L.visible ? "hide layer" : "show layer"}>
+          <IconButton size="small" onClick={() => onChange({ visible: !L.visible })}>
+            {L.visible ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+        <TextField select size="small" label="type" value={L.type} sx={{ width: 110 }}
+          onChange={(e) => onChange({ type: e.target.value, extruded: e.target.value === "hexbin" ? L.extruded : false })}>
+          {LAYER_TYPES.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
+        </TextField>
+        <TextField select size="small" label="color by" value={L.colorBy} sx={{ minWidth: 130 }}
+          onChange={(e) => onChange({ colorBy: e.target.value })}>
+          <MenuItem value="">(auto)</MenuItem>
+          {cols.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+        </TextField>
+        {L.type === "points" && (
+          <TextField select size="small" label="size by" value={L.sizeBy} sx={{ minWidth: 120 }}
+            onChange={(e) => onChange({ sizeBy: e.target.value })}>
+            <MenuItem value="">(uniform)</MenuItem>
+            {cols.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+          </TextField>
+        )}
+        {agg && (
+          <TextField type="number" size="small" label="cell km" value={L.radiusKm} sx={{ width: 90 }}
+            onChange={(e) => onChange({ radiusKm: Math.max(1, Number(e.target.value) || 1) })} />
+        )}
+        {agg && (
+          <FormControlLabel sx={{ m: 0 }}
+            control={<Switch size="small" checked={L.extruded} onChange={(e) => onChange({ extruded: e.target.checked })} />}
+            label={<Typography variant="caption">3D</Typography>} />
+        )}
+        {agg && L.extruded && (
+          <Box sx={{ width: 110 }}>
+            <Typography variant="caption" color="text.secondary">height</Typography>
+            <Slider size="small" min={5} max={200} value={L.elevationScale}
+              onChange={(_, v) => onChange({ elevationScale: v as number })} />
+          </Box>
+        )}
+        <Box sx={{ width: 110 }}>
+          <Typography variant="caption" color="text.secondary">opacity</Typography>
+          <Slider size="small" min={0.1} max={1} step={0.05} value={L.opacity}
+            onChange={(_, v) => onChange({ opacity: v as number })} />
+        </Box>
+        <Box sx={{ flexGrow: 1 }} />
+        {canRemove && (
+          <IconButton size="small" onClick={onRemove}><DeleteIcon fontSize="small" /></IconButton>
+        )}
+      </Stack>
     </Box>
   );
 }
