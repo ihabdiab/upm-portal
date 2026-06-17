@@ -106,16 +106,21 @@ export default function MapWidget({
       .filter((r) => Number.isFinite(r._lat) && Number.isFinite(r._lon));
   }, [rows, latKey, lonKey]);
 
+  // One or many layers: viz.layers[] (Explore studio) or the single legacy viz (dashboards).
+  const layerCfgs: any[] = Array.isArray(viz.layers) && viz.layers.length ? viz.layers : [viz];
+  const anyExtruded = layerCfgs.some((c) => c.extruded && (c.layer === "hexbin" || c.layer === "grid"));
+
   const initialViewState = useMemo(() => {
-    if (!points.length) return { longitude: 30, latitude: 27, zoom: 4 };
+    const base = { longitude: 30, latitude: 27, zoom: 4,
+      pitch: anyExtruded ? 48 : 0, bearing: anyExtruded ? -18 : 0 };
+    if (!points.length) return base;
     const lats = points.map((p) => p._lat);
     const lons = points.map((p) => p._lon);
-    return {
+    return { ...base,
       longitude: (Math.min(...lons) + Math.max(...lons)) / 2,
       latitude: (Math.min(...lats) + Math.max(...lats)) / 2,
-      zoom: 5.2,
-    };
-  }, [points]);
+      zoom: 5.4 };
+  }, [points, anyExtruded]);
 
   if (!latKey || !lonKey) {
     return (
@@ -128,75 +133,91 @@ export default function MapWidget({
     );
   }
 
-  // Color encodes viz.colorBy (falls back to viz.weight); size encodes viz.sizeBy.
-  const colorKey = viz.colorBy || viz.weight;
-  const sizeKey = viz.sizeBy || viz.weight;
+  // Sequential blue color range for aggregation layers (Kepler-style).
+  const COLOR_RANGE: any = [
+    [239, 243, 255], [189, 215, 231], [107, 174, 214], [49, 130, 189], [8, 81, 156], [8, 48, 107],
+  ];
   const span = (key?: string) => {
     const vals = key ? points.map((p) => num(p[key])).filter(Number.isFinite) : [];
     const lo = vals.length ? Math.min(...vals) : 0;
     const hi = vals.length ? Math.max(...vals) : 1;
     return (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
   };
-  const cNorm = span(colorKey);
-  const sNorm = span(sizeKey);
-  const radiusM = Number(viz.radius) || 6000; // meters, for hexbin/grid cells
-  // Sequential blue color range for aggregation layers (Kepler-style).
-  const COLOR_RANGE: any = [
-    [239, 243, 255], [189, 215, 231], [107, 174, 214], [49, 130, 189], [8, 81, 156], [8, 48, 107],
-  ];
-  const aggProps: any = {
-    id: `${widget.id}-agg`,
-    data: points,
-    getPosition: (d: any) => [d._lon, d._lat],
-    getColorWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1),
-    colorAggregation: "SUM",
-    colorRange: COLOR_RANGE,
-    extruded: false,
-    pickable: true,
-    opacity: 0.82,
-  };
 
-  let layers: any[];
-  if (viz.layer === "heatmap") {
-    layers = [new HeatmapLayer({
-      id: `${widget.id}-heat`, data: points,
-      getPosition: (d: any) => [d._lon, d._lat],
-      getWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1),
-      radiusPixels: 40,
-    })];
-  } else if (viz.layer === "hexbin") {
-    layers = [new HexagonLayer({ ...aggProps, radius: radiusM })];
-  } else if (viz.layer === "grid") {
-    layers = [new GridLayer({ ...aggProps, cellSize: radiusM })];
-  } else {
-    layers = [new ScatterplotLayer({
-      id: `${widget.id}-pts`, data: points,
-      getPosition: (d: any) => [d._lon, d._lat],
-      getFillColor: (d: any) => (colorKey ? [...ramp(cNorm(num(d[colorKey]))), 210] : [67, 85, 185, 210]),
-      getRadius: (d: any) => (sizeKey ? 6 + sNorm(num(d[sizeKey])) * 18 : 8),
-      radiusUnits: "pixels",
-      pickable: true,
-      stroked: true,
-      getLineColor: [255, 255, 255, 120],
-      lineWidthMinPixels: 0.5,
-    })];
+  function makeLayer(cfg: any, idx: number) {
+    const type = cfg.layer || cfg.type || "points";
+    const colorKey = cfg.colorBy || cfg.weight;
+    const sizeKey = cfg.sizeBy || cfg.weight;
+    const elevKey = cfg.elevationBy || colorKey;
+    const opacity = cfg.opacity ?? 0.85;
+    const radiusM = Number(cfg.radius) || 6000;
+    const cNorm = span(colorKey);
+    const sNorm = span(sizeKey);
+    const id = `${widget.id}-l${idx}`;
+    const alpha = Math.round(opacity * 255);
+
+    if (type === "heatmap") {
+      return new HeatmapLayer({
+        id, data: points, getPosition: (d: any) => [d._lon, d._lat],
+        getWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1), radiusPixels: 44, opacity,
+      });
+    }
+    if (type === "hexbin" || type === "grid") {
+      const common: any = {
+        id, data: points, getPosition: (d: any) => [d._lon, d._lat],
+        getColorWeight: (d: any) => (colorKey ? num(d[colorKey]) || 0 : 1),
+        getElevationWeight: (d: any) => (elevKey ? num(d[elevKey]) || 0 : 1),
+        colorAggregation: "SUM", elevationAggregation: "SUM", colorRange: COLOR_RANGE,
+        extruded: !!cfg.extruded, elevationScale: Number(cfg.elevationScale) || 25,
+        pickable: true, opacity,
+      };
+      return type === "hexbin"
+        ? new HexagonLayer({ ...common, radius: radiusM })
+        : new GridLayer({ ...common, cellSize: radiusM });
+    }
+    return new ScatterplotLayer({
+      id, data: points, getPosition: (d: any) => [d._lon, d._lat],
+      getFillColor: (d: any) => (colorKey ? [...ramp(cNorm(num(d[colorKey]))), alpha] : [67, 85, 185, alpha]),
+      getRadius: (d: any) => (sizeKey ? 6 + sNorm(num(d[sizeKey])) * 22 : 8),
+      radiusUnits: "pixels", pickable: true, stroked: true,
+      getLineColor: [255, 255, 255, 140], lineWidthMinPixels: 0.5,
+    });
   }
 
-  const tooltipCols: string[] = viz.tooltip || [latKey, lonKey, colorKey].filter(Boolean);
+  const layers = layerCfgs.filter((c) => c.visible !== false).map(makeLayer);
+
+  // Legend from the first visible layer that encodes a color metric.
+  const legendCfg = layerCfgs.find((c) => c.visible !== false && (c.colorBy || c.weight));
+  const legendKey: string | undefined = legendCfg ? (legendCfg.colorBy || legendCfg.weight) : undefined;
+  const lvals = legendKey ? points.map((p) => num(p[legendKey])).filter(Number.isFinite) : [];
+  const lLo = lvals.length ? Math.min(...lvals) : null;
+  const lHi = lvals.length ? Math.max(...lvals) : null;
+  const fmt = (v: number) => Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+  const tooltipCols: string[] = viz.tooltip || [latKey, lonKey, legendKey].filter(Boolean) as string[];
   const getTooltip = ({ object }: any) =>
     object && {
-      html: tooltipCols
-        .map((c) => `<div><b>${c}</b>: ${object[c]}</div>`)
-        .join(""),
-      style: { background: "#111", color: "#fff", fontSize: "12px", borderRadius: "6px" },
+      html: tooltipCols.map((c) => `<div><b>${c}</b>: ${object[c] ?? object.points?.length ?? ""}</div>`).join(""),
+      style: { background: "#111", color: "#fff", fontSize: "12px", borderRadius: "6px", padding: "6px 8px" },
     };
 
   return (
     <Box sx={{ height, position: "relative", borderRadius: 1, overflow: "hidden" }}>
       <Map initialViewState={initialViewState} mapStyle={style} style={{ width: "100%", height }}>
         <DeckOverlay layers={layers} getTooltip={getTooltip} interleaved={false} />
-        <NavigationControl position="top-right" showCompass={false} />
+        <NavigationControl position="top-right" visualizePitch showCompass />
       </Map>
+      {legendKey && lLo != null && lHi != null && (
+        <Box sx={{ position: "absolute", left: 12, bottom: 12, bgcolor: "rgba(255,255,255,0.93)",
+          borderRadius: 1, px: 1.25, py: 0.75, boxShadow: 2 }}>
+          <Typography sx={{ fontSize: 11, fontWeight: 700, mb: 0.25 }}>{legendKey}</Typography>
+          <Box sx={{ height: 10, width: 150, borderRadius: 0.5,
+            background: "linear-gradient(to right, rgb(239,243,255), rgb(8,48,107))" }} />
+          <Box sx={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "text.secondary" }}>
+            <span>{fmt(lLo)}</span><span>{fmt(lHi)}</span>
+          </Box>
+        </Box>
+      )}
     </Box>
   );
 }

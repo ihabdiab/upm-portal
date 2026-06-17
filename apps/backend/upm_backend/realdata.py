@@ -207,8 +207,14 @@ def _geo_dashboard_def(table: str) -> dict:
                 "id": "map_sites", "type": "map", "title": "CS sites — CS traffic (3G)",
                 "source": src,
                 "query": {"table": table, "columns": [], "limit": 5000},
-                "viz": {"lat": "lat", "lon": "lon", "weight": "traffic_3g", "layer": "points",
-                        "tooltip": ["site", "governorate", "traffic_3g", "drops_3g"]},
+                "viz": {"lat": "lat", "lon": "lon",
+                        "tooltip": ["site", "governorate", "traffic_3g", "drops_3g"],
+                        "layers": [
+                            {"layer": "hexbin", "colorBy": "traffic_3g", "radius": 25000,
+                             "opacity": 0.85, "extruded": True, "elevationScale": 40, "visible": True},
+                            {"layer": "points", "colorBy": "drops_3g", "sizeBy": "traffic_3g",
+                             "opacity": 0.9, "visible": True},
+                        ]},
                 "grid": {"x": 0, "y": 0, "w": 12, "h": 15},
             },
             {
