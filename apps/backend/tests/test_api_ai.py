@@ -105,6 +105,52 @@ def test_agent_can_create_dashboard(client):
     assert any(d["name"] == "AI Dash" for d in dashboards)
 
 
+def test_conversation_persists_across_reopen(client):
+    from upm_backend.ai.providers import LLMResult, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([LLMResult(text="Hi there!")])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "hello"})
+    conv_id = r.json()["conversation_id"]
+    assert conv_id
+
+    # A second turn in the same conversation.
+    set_mock_script([LLMResult(text="Still here.")])
+    client.post("/api/ai/chat", headers=h, json={"message": "you there?", "conversation_id": conv_id})
+
+    # "Reopen": the conversation + both turns are persisted server-side.
+    convs = client.get("/api/ai/conversations", headers=h).json()
+    assert any(c["id"] == conv_id for c in convs)
+    msgs = client.get(f"/api/ai/conversations/{conv_id}", headers=h).json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant"]
+    assert msgs[0]["content"] == "hello" and msgs[1]["content"] == "Hi there!"
+
+    # Conversations are private to the user.
+    hv = _auth(client, "viewer@upm.com", "viewer12345")
+    assert client.get(f"/api/ai/conversations/{conv_id}", headers=hv).status_code == 404
+
+
+def test_remember_tool_stores_long_term_memory(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="m1", name="remember",
+                                       args={"fact": "prefers 3G KPIs for Upper Egypt"})]),
+        LLMResult(text="Noted — I'll remember that."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "always focus on 3G in Upper Egypt"})
+    assert any(a["kind"] == "remembered" for a in r.json()["actions"])
+
+    mem = client.get("/api/ai/memory", headers=h).json()
+    assert any("3G KPIs for Upper Egypt" in m["content"] for m in mem)
+
+    # Manual memory CRUD also works.
+    add = client.post("/api/ai/memory", headers=h, json={"content": "call me Captain"})
+    assert add.status_code == 201
+    assert client.delete(f"/api/ai/memory/{add.json()['id']}", headers=h).status_code == 204
+
+
 def test_chat_503_when_disabled(client, monkeypatch):
     monkeypatch.setenv("UPM_LLM_PROVIDER", "none")
     from upm_backend.config import get_settings
