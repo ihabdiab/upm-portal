@@ -20,6 +20,7 @@ import SystemHealthPage from "./pages/SystemHealthPage";
 const ExplorePage = lazy(() => import("./pages/ExplorePage"));
 const WranglePage = lazy(() => import("./pages/WranglePage"));
 const AssistantPage = lazy(() => import("./pages/AssistantPage"));
+const KnowledgePage = lazy(() => import("./pages/KnowledgePage"));
 
 export default function App() {
   const { me, loading, has } = useAuth();
@@ -69,6 +70,14 @@ export default function App() {
             }
           />
         )}
+        <Route
+          path="/knowledge"
+          element={
+            <Suspense fallback={<Box sx={{ display: "grid", placeItems: "center", height: "60vh" }}><CircularProgress /></Box>}>
+              <KnowledgePage />
+            </Suspense>
+          }
+        />
         {canAuthorJobs && (
           <Route
             path="/wrangle"

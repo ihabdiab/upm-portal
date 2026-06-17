@@ -31,6 +31,7 @@ import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import MonitorHeartOutlinedIcon from "@mui/icons-material/MonitorHeartOutlined";
+import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import AssistantDock from "./ai/AssistantDock";
 import { useAuth } from "../auth/AuthContext";
@@ -44,6 +45,7 @@ const NAV = [
   { to: "/explore", label: "Explore", cap: "job:author", icon: <ExploreOutlinedIcon /> },
   { to: "/kepler", label: "Kepler", cap: "job:author", icon: <PublicOutlinedIcon /> },
   { to: "/wrangle", label: "Wrangle", cap: "job:author", icon: <CleaningServicesOutlinedIcon /> },
+  { to: "/knowledge", label: "Knowledge", cap: "project:view", icon: <HubOutlinedIcon /> },
   { to: "/assistant", label: "Assistant", cap: "project:view", icon: <AutoAwesomeOutlinedIcon /> },
   { to: "/system", label: "Health", cap: "job:author", icon: <MonitorHeartOutlinedIcon /> },
 ];

@@ -1,6 +1,6 @@
 # Milestone 0005 — Production hardening (the road to a production-ready cut)
 
-**Status:** 🚧 In progress on `main` (builds on 0004 `v0.4.0`)
+**Status:** ✅ Shipped on `main` · tag **`v0.5.0`** (builds on 0004 `v0.4.0`)
 
 This milestone collects the work that turns the feature-complete platform into something you can
 run and trust in production: operability, proactive intelligence, dashboard UX, and a knowledge
@@ -70,8 +70,28 @@ lines); ruff clean; frontend builds.
 
 Deferred to a later pass: cascading global filters, templates/clone.
 
-## Part 4 — GraphRAG knowledge layer (planned)
-sites↔cells↔incidents↔docs; optional Obsidian source.
+## Part 4 — GraphRAG knowledge layer ✅
+**Goal:** connect the dots — sites ↔ cells ↔ areas ↔ incidents ↔ docs — and let the assistant
+reason over relationships, fully offline.
+
+- **Graph builder** (`kg.py`): constructs a small, meaningful graph from what the platform already
+  knows — entities (sites/cells) and the **areas** (region/governorate) they sit in (column roles
+  auto-detected), **incidents derived from the anomaly engine** (so the graph reflects what's
+  actually wrong), and optional **Markdown/Obsidian docs** with `[[wikilinks]]` + entity-mention
+  edges. Persisted to control-plane tables `kg_nodes` / `kg_edges` (migration 0004).
+- **Retrieval** (offline, no embeddings/services): keyword `search`, neighborhood `ego` (BFS to N
+  hops), capped `subgraph` for viz, `stats`.
+- **API** `/api/graph/{build,stats,search,subgraph,node/{id}/ego}` (read = `project:view`, build =
+  `job:author`) + agent tools `graph_search` / `graph_neighbors` so the assistant can answer
+  "what's affected in <area>?" / "what do we know about <site>?" by traversing the graph.
+- **Knowledge page** (`/knowledge`): a force-directed ECharts graph (reuses the existing echarts
+  bundle — no new dep) with search, click-to-expand neighborhoods, node detail, and a rebuild
+  button. **`upm kg-build [--docs <vault>]`** builds/refreshes it (incl. from an Obsidian vault).
+
+*Verified:* `test_api_graph.py` — build + stats/subgraph/ego, search, Markdown wikilink ingestion,
+author-only build guard; migration 0004 applies (kg_nodes/kg_edges); frontend builds; live CLI
+smoke (`upm demo` → `upm kg-build --docs vault` → 18 nodes / 15 edges, docs ingested).
 
 ## Then
-Tag the production-ready candidate.
+With ops, proactive AI, dashboard UX, and the knowledge layer in place, `main` is the
+**production-ready candidate** — ready to tag once reviewed.

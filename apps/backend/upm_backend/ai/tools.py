@@ -66,6 +66,30 @@ TOOL_DEFS: list[dict] = [
         "parameters": {"type": "object", "properties": {}},
     },
     {
+        "name": "graph_search",
+        "description": "Search the knowledge graph for entities (sites, cells, areas, incidents, "
+                       "docs) by name/keyword. Use to find a node before exploring its relationships.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "graph_neighbors",
+        "description": "Expand a knowledge-graph node's neighborhood (related sites, areas, "
+                       "incidents, docs) up to a few hops. Use to explain how things connect, e.g. "
+                       "'what is affected in <area>' or 'what do we know about <site>'.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "node_id": {"type": "string", "description": "a node id from graph_search"},
+                "depth": {"type": "integer", "description": "1-3 hops (default 1)"},
+            },
+            "required": ["node_id"],
+        },
+    },
+    {
         "name": "propose_chart",
         "description": "Propose a dashboard widget (chart) spec for the user to review; does not save.",
         "parameters": {
@@ -195,6 +219,28 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             return json.dumps(jsonable_encoder({
                 "stale": res["stale"], "failures": [f["job"] for f in res["failures"]],
                 "lines": res["lines"],
+            }))
+
+        if name == "graph_search":
+            from upm_backend.kg import search as kg_search
+            results = kg_search(tc.session, args.get("query", ""))
+            return json.dumps(jsonable_encoder(results))
+
+        if name == "graph_neighbors":
+            from upm_control_plane.models import KgNode
+
+            from upm_backend.kg import ego
+            node_id = args.get("node_id", "")
+            if tc.session.get(KgNode, node_id) is None:
+                return f"error: unknown node {node_id!r}"
+            depth = int(args.get("depth") or 1)
+            res = ego(tc.session, node_id, depth=max(1, min(depth, 3)))
+            tc.actions.append({"kind": "graph", "result": jsonable_encoder(res)})
+            return json.dumps(jsonable_encoder({
+                "root": res["root"],
+                "nodes": [{"id": n["id"], "type": n["type"], "label": n["label"]}
+                          for n in res["nodes"]],
+                "edges": res["edges"],
             }))
 
         if name == "propose_chart":

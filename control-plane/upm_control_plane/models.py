@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -269,3 +270,32 @@ class AiMemory(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = _now()
+
+
+class KgNode(Base):
+    """Knowledge-graph node (GraphRAG). id is a typed slug, e.g. 'site:1234', 'gov:Cairo',
+    'incident:cs_cell:region:West', 'doc:notes/cairo'. Rebuilt by the KG builder."""
+
+    __tablename__ = "kg_nodes"
+
+    id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(512), nullable=False)
+    props: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = _now()
+
+
+class KgEdge(Base):
+    """Directed, typed relationship between two KG nodes (e.g. site -served_by-> ... )."""
+
+    __tablename__ = "kg_edges"
+    __table_args__ = (
+        UniqueConstraint("src", "dst", "rel", name="uq_kg_edge"),
+        Index("ix_kg_edges_src", "src"),
+        Index("ix_kg_edges_dst", "dst"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    src: Mapped[str] = mapped_column(String(256), nullable=False)
+    dst: Mapped[str] = mapped_column(String(256), nullable=False)
+    rel: Mapped[str] = mapped_column(String(48), nullable=False)
