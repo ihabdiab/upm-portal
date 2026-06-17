@@ -31,8 +31,27 @@ gated + correct payload) and `test_maintenance.py` (backup→restore round-trip,
 backup rotation) green; ruff clean; frontend builds (System Health page); live CLI smoke
 (`upm demo` → `upm backup` → `upm maintain`).
 
-## Part 2 — Proactive AI (planned)
-Time-series from `DATE_ID`+`HOUR_ID`, anomaly detection, proactive briefings, wake word.
+## Part 2 — Proactive AI ✅
+**Goal:** the assistant stops waiting to be asked — it computes real outliers and surfaces what
+needs attention.
+
+- **Anomaly engine** (`insights.py`): robust z-score (median + MAD, mean/std fallback) over a
+  metric aggregated by a categorical dimension — resistant to the very outliers it hunts. Works on
+  the snapshot CS data ("which regions/cells are abnormal") and any breakdown.
+- **Operational briefing** (`briefing()`): scans visible tables and assembles stale-table warnings,
+  recent job failures (24h), and the biggest cross-sectional anomaly per table (metric + dimension
+  auto-detected by type + name hints). Deterministic text (`lines`/`headline`) so it's useful even
+  with no LLM configured.
+- **API** (`/api/insights/anomalies`, `/api/insights/briefing`, cap `project:view`) and **agent
+  tools** (`detect_anomalies`, `get_briefing`) so the assistant answers "anything wrong?" /
+  "which regions are anomalous?" with real computation, not hallucination.
+- **Proactive UX**: the assistant shows a once-per-day **briefing card** on open (the "good
+  morning" moment) with a one-tap "Discuss" that hands the briefing to the LLM to explain; anomaly
+  + briefing tool results render as cards in chat. System Health shows the same insights inline.
+
+*Verified:* `test_api_insights.py` — robust scoring (outlier vs constant), `detect_anomalies` over
+a stub gateway (deterministic outlier), and the endpoints over demo data (structure, 404, briefing
+lines); ruff clean; frontend builds.
 
 ## Part 3 — Dashboard UX (planned)
 Drag-and-drop layout, cascading filters, templates/clone.

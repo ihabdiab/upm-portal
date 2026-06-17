@@ -23,6 +23,7 @@ from upm_backend.routers import (
     duckdb_query,
     health,
     ingest,
+    insights,
     jobs,
     metrics,
     projects,
@@ -81,7 +82,7 @@ def create_app() -> FastAPI:
     )
     for r in (
         health, auth, projects, admin, catalog, query, jobs, dashboards,
-        connections, ingest, duckdb_query, wrangle, ui_config, metrics, ai,
+        connections, ingest, duckdb_query, wrangle, ui_config, metrics, insights, ai,
     ):
         app.include_router(r.router, prefix="/api")
     return app

@@ -43,6 +43,29 @@ TOOL_DEFS: list[dict] = [
         },
     },
     {
+        "name": "detect_anomalies",
+        "description": "Find outliers in a table: aggregate a numeric metric by a categorical "
+                       "dimension and flag groups whose value deviates far from the rest (robust "
+                       "z-score). Use for 'which regions/cells are abnormal on <metric>'.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "table": {"type": "string"},
+                "metric": {"type": "string", "description": "numeric column to aggregate"},
+                "dimension": {"type": "string", "description": "categorical column to group by"},
+                "agg": {"type": "string", "description": "sum|avg|max|min|count (default sum)"},
+            },
+            "required": ["table", "metric", "dimension"],
+        },
+    },
+    {
+        "name": "get_briefing",
+        "description": "Get a proactive operational briefing: stale tables, recent job failures, "
+                       "and the biggest anomalies across the available tables. Use when the user "
+                       "asks 'what's new', 'brief me', 'anything wrong', or to greet proactively.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "propose_chart",
         "description": "Propose a dashboard widget (chart) spec for the user to review; does not save.",
         "parameters": {
@@ -145,6 +168,34 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             tc.actions.append({"kind": "sql", "sql": sql, "columns": cols, "rows": rows[:200]})
             preview = rows[:30]
             return json.dumps({"columns": cols, "row_count": len(rows), "rows": preview})
+
+        if name == "detect_anomalies":
+            from upm_backend.insights import detect_anomalies
+            table = args.get("table", "")
+            if tc.session.get(TableRegistry, table) is None:
+                return f"error: unknown table {table!r}"
+            try:
+                res = detect_anomalies(
+                    tc.services.gateway, table, args.get("metric", ""),
+                    args.get("dimension", ""), agg=args.get("agg", "sum"),
+                )
+            except Exception as e:  # noqa: BLE001
+                return f"error: {e}"
+            tc.actions.append({"kind": "anomalies", "result": jsonable_encoder(res)})
+            return json.dumps(jsonable_encoder({
+                "table": res["table"], "metric": res["metric"], "dimension": res["dimension"],
+                "method": res["stats"].get("method"), "groups": res["groups"],
+                "anomalies": res["anomalies"][:15],
+            }))
+
+        if name == "get_briefing":
+            from upm_backend.insights import briefing
+            res = briefing(tc.services.gateway, tc.session, tc.settings)
+            tc.actions.append({"kind": "briefing", "result": jsonable_encoder(res)})
+            return json.dumps(jsonable_encoder({
+                "stale": res["stale"], "failures": [f["job"] for f in res["failures"]],
+                "lines": res["lines"],
+            }))
 
         if name == "propose_chart":
             widget = {

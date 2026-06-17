@@ -5,6 +5,7 @@ import {
 } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import MonitorHeartOutlinedIcon from "@mui/icons-material/MonitorHeartOutlined";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import { api } from "../api/client";
 
 interface Summary {
@@ -27,11 +28,13 @@ const fmt = (s?: string | null) => (s ? new Date(s).toLocaleString() : "—");
 
 export default function SystemHealthPage() {
   const [data, setData] = useState<Summary | null>(null);
+  const [brief, setBrief] = useState<{ lines: string[]; findings: any[] } | null>(null);
   const [loading, setLoading] = useState(false);
 
   function load() {
     setLoading(true);
     api.get<Summary>("/ops/summary").then(({ data }) => setData(data)).finally(() => setLoading(false));
+    api.get("/insights/briefing").then(({ data }) => setBrief(data)).catch(() => {});
   }
   useEffect(() => {
     load();
@@ -69,6 +72,21 @@ export default function SystemHealthPage() {
             color={data.runs.some((r) => r.status === "failed") ? "error.main" : "success.main"} />
         </Grid>
       </Grid>
+
+      {brief && brief.lines?.length > 0 && (
+        <Card variant="outlined" sx={{ mb: 3, borderColor: "primary.light" }}>
+          <CardContent>
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+              <AutoAwesomeOutlinedIcon color="primary" fontSize="small" />
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>AI insights</Typography>
+              <Chip size="small" variant="outlined" label={`${brief.findings?.length || 0} anomaly finding(s)`} />
+            </Stack>
+            <Stack spacing={0.25}>
+              {brief.lines.map((l, i) => <Typography key={i} variant="body2">{l}</Typography>)}
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Tables & freshness</Typography>
       <Card variant="outlined" sx={{ mb: 3 }}>

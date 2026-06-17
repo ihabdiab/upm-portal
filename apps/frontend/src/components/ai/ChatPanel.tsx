@@ -12,6 +12,7 @@ import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import AddCommentIcon from "@mui/icons-material/AddComment";
 import HistoryIcon from "@mui/icons-material/History";
 import PsychologyIcon from "@mui/icons-material/Psychology";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import { api, getToken } from "../../api/client";
 import { getUiConfig } from "../../api/uiConfig";
 
@@ -19,12 +20,15 @@ interface Action {
   kind: string;
   sql?: string; columns?: string[]; rows?: any[];
   widget?: any; dashboard_id?: number; job_id?: number; table?: string; content?: string;
+  result?: any;
 }
 interface Msg { role: "user" | "assistant"; content: string; actions?: Action[] }
 interface Conv { id: number; title: string }
+interface Briefing { headline: string; lines: string[]; stale: string[]; findings: any[] }
 
 const CONV_KEY = "upm.ai.conversation";
 const SPEAK_KEY = "upm.ai.speak";
+const BRIEF_KEY = "upm.ai.brief.dismissed"; // YYYY-MM-DD we last dismissed the briefing
 const SR: any = typeof window !== "undefined"
   ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
@@ -40,6 +44,7 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
   const [listening, setListening] = useState(false);
   const [speak, setSpeak] = useState(() => localStorage.getItem(SPEAK_KEY) === "1");
   const [histAnchor, setHistAnchor] = useState<HTMLElement | null>(null);
+  const [briefing, setBriefing] = useState<Briefing | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<any>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
@@ -50,6 +55,10 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
     getUiConfig().then((c: any) => setVoice({ in: !!c.voice_in, out: !!c.voice_out })).catch(() => {});
     loadConvs();
     if (convId) loadConv(convId);
+    // Proactive briefing — shown once per day in the empty state (the "good morning" moment).
+    if (localStorage.getItem(BRIEF_KEY) !== new Date().toISOString().slice(0, 10)) {
+      api.get<Briefing>("/insights/briefing").then(({ data }) => setBriefing(data)).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
@@ -210,6 +219,13 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
         </Alert>
       )}
       <Box sx={{ flexGrow: 1, overflowY: "auto", p: 1.5, minHeight: 0 }}>
+        {messages.length === 0 && briefing && (
+          <BriefingCard
+            b={briefing}
+            onDiscuss={() => { setBriefing(null); send("Brief me on what needs attention right now, and explain the top anomalies."); }}
+            onDismiss={() => { localStorage.setItem(BRIEF_KEY, new Date().toISOString().slice(0, 10)); setBriefing(null); }}
+          />
+        )}
         {messages.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
             Ask about your data — e.g. “average CS traffic by region”, or “build a dashboard of
@@ -287,5 +303,57 @@ function ActionCard({ a, nav }: { a: Action; nav: (p: string) => void }) {
   if (a.kind === "proposed_widget") {
     return <Chip size="small" sx={{ mt: 0.5 }} variant="outlined" label={`proposed ${a.widget?.type} · ${a.widget?.title}`} />;
   }
+  if (a.kind === "anomalies" && a.result) {
+    const r = a.result;
+    return (
+      <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>
+          Anomalies · {r.dimension} on {r.metric} ({r.table})
+        </Typography>
+        <Stack direction="row" gap={0.5} flexWrap="wrap" sx={{ mt: 0.5 }}>
+          {(r.anomalies || []).slice(0, 8).map((x: any, i: number) => (
+            <Chip key={i} size="small" color={x.direction === "high" ? "error" : "warning"}
+              variant="outlined" label={`${x.key}: ${Math.round(x.value)} (z=${x.score})`} />
+          ))}
+          {(!r.anomalies || r.anomalies.length === 0) && (
+            <Typography variant="caption" color="text.secondary">no outliers beyond threshold</Typography>
+          )}
+        </Stack>
+      </Box>
+    );
+  }
+  if (a.kind === "briefing" && a.result) {
+    return (
+      <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>Briefing</Typography>
+        <Stack sx={{ mt: 0.5 }}>
+          {(a.result.lines || []).map((l: string, i: number) => (
+            <Typography key={i} variant="caption">{l}</Typography>
+          ))}
+        </Stack>
+      </Box>
+    );
+  }
   return null;
+}
+
+function BriefingCard({ b, onDiscuss, onDismiss }: {
+  b: Briefing; onDiscuss: () => void; onDismiss: () => void;
+}) {
+  return (
+    <Box sx={{ mb: 1.5, p: 1.5, borderRadius: 2, border: 1, borderColor: "primary.light",
+      bgcolor: "primary.50", background: (t) => `linear-gradient(135deg, ${t.palette.primary.light}22, transparent)` }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+        <PsychologyIcon fontSize="small" color="primary" />
+        <Typography variant="subtitle2" sx={{ flexGrow: 1, fontWeight: 700 }}>Your briefing</Typography>
+        <Button size="small" onClick={onDismiss}>Dismiss</Button>
+      </Stack>
+      <Stack spacing={0.25}>
+        {b.lines.map((l, i) => <Typography key={i} variant="body2">{l}</Typography>)}
+      </Stack>
+      <Button size="small" variant="contained" sx={{ mt: 1 }} startIcon={<AutoAwesomeIcon />} onClick={onDiscuss}>
+        Discuss with the assistant
+      </Button>
+    </Box>
+  );
 }
