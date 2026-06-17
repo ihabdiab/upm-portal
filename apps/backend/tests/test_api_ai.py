@@ -3,6 +3,8 @@ read-only SQL answer and an agent 'save' (create_dashboard)."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -103,6 +105,74 @@ def test_agent_can_create_dashboard(client):
     assert created
     dashboards = client.get(f"/api/projects/{pid}/dashboards", headers=h).json()
     assert any(d["name"] == "AI Dash" for d in dashboards)
+
+
+def test_conversation_persists_across_reopen(client):
+    from upm_backend.ai.providers import LLMResult, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([LLMResult(text="Hi there!")])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "hello"})
+    conv_id = r.json()["conversation_id"]
+    assert conv_id
+
+    # A second turn in the same conversation.
+    set_mock_script([LLMResult(text="Still here.")])
+    client.post("/api/ai/chat", headers=h, json={"message": "you there?", "conversation_id": conv_id})
+
+    # "Reopen": the conversation + both turns are persisted server-side.
+    convs = client.get("/api/ai/conversations", headers=h).json()
+    assert any(c["id"] == conv_id for c in convs)
+    msgs = client.get(f"/api/ai/conversations/{conv_id}", headers=h).json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant"]
+    assert msgs[0]["content"] == "hello" and msgs[1]["content"] == "Hi there!"
+
+    # Conversations are private to the user.
+    hv = _auth(client, "viewer@upm.com", "viewer12345")
+    assert client.get(f"/api/ai/conversations/{conv_id}", headers=hv).status_code == 404
+
+
+def test_remember_tool_stores_long_term_memory(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="m1", name="remember",
+                                       args={"fact": "prefers 3G KPIs for Upper Egypt"})]),
+        LLMResult(text="Noted — I'll remember that."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "always focus on 3G in Upper Egypt"})
+    assert any(a["kind"] == "remembered" for a in r.json()["actions"])
+
+    mem = client.get("/api/ai/memory", headers=h).json()
+    assert any("3G KPIs for Upper Egypt" in m["content"] for m in mem)
+
+    # Manual memory CRUD also works.
+    add = client.post("/api/ai/memory", headers=h, json={"content": "call me Captain"})
+    assert add.status_code == 201
+    assert client.delete(f"/api/ai/memory/{add.json()['id']}", headers=h).status_code == 204
+
+
+def test_chat_stream_emits_tokens_and_persists(client):
+    from upm_backend.ai.providers import LLMResult, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([LLMResult(text="Hello streamed world")])
+    events = []
+    with client.stream("POST", "/api/ai/chat/stream", headers=h, json={"message": "hi"}) as r:
+        assert r.status_code == 200
+        for line in r.iter_lines():
+            if line and line.startswith("data:"):
+                events.append(json.loads(line[5:].strip()))
+
+    types = [e["type"] for e in events]
+    assert "token" in types and "done" in types
+    done = next(e for e in events if e["type"] == "done")
+    assert "Hello streamed world" in done["reply"]
+
+    conv_id = done["conversation_id"]
+    msgs = client.get(f"/api/ai/conversations/{conv_id}", headers=h).json()["messages"]
+    assert any(m["role"] == "assistant" and "streamed" in m["content"] for m in msgs)
 
 
 def test_chat_503_when_disabled(client, monkeypatch):

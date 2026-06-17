@@ -1,60 +1,220 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, Table, TableBody,
-  TableCell, TableHead, TableRow, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, IconButton, Menu, MenuItem, Stack,
+  Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import SendIcon from "@mui/icons-material/Send";
-import { api } from "../../api/client";
+import MicIcon from "@mui/icons-material/Mic";
+import MicOffIcon from "@mui/icons-material/MicOff";
+import VolumeUpIcon from "@mui/icons-material/VolumeUp";
+import VolumeOffIcon from "@mui/icons-material/VolumeOff";
+import AddCommentIcon from "@mui/icons-material/AddComment";
+import HistoryIcon from "@mui/icons-material/History";
+import PsychologyIcon from "@mui/icons-material/Psychology";
+import { api, getToken } from "../../api/client";
+import { getUiConfig } from "../../api/uiConfig";
 
 interface Action {
   kind: string;
   sql?: string; columns?: string[]; rows?: any[];
-  widget?: any; dashboard_id?: number; job_id?: number; table?: string;
+  widget?: any; dashboard_id?: number; job_id?: number; table?: string; content?: string;
 }
 interface Msg { role: "user" | "assistant"; content: string; actions?: Action[] }
+interface Conv { id: number; title: string }
+
+const CONV_KEY = "upm.ai.conversation";
+const SPEAK_KEY = "upm.ai.speak";
+const SR: any = typeof window !== "undefined"
+  ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
 export default function ChatPanel({ height = 520 }: { height?: number | string }) {
   const nav = useNavigate();
   const [status, setStatus] = useState<{ enabled: boolean; provider: string } | null>(null);
+  const [voice, setVoice] = useState<{ in: boolean; out: boolean }>({ in: false, out: false });
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [convId, setConvId] = useState<number | null>(() => Number(localStorage.getItem(CONV_KEY)) || null);
+  const [convs, setConvs] = useState<Conv[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speak, setSpeak] = useState(() => localStorage.getItem(SPEAK_KEY) === "1");
+  const [histAnchor, setHistAnchor] = useState<HTMLElement | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const recRef = useRef<any>(null);
+  const mediaRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
-  useEffect(() => { api.get("/ai/status").then(({ data }) => setStatus(data)).catch(() => setStatus({ enabled: false, provider: "none" })); }, []);
+  useEffect(() => {
+    api.get("/ai/status").then(({ data }) => setStatus(data)).catch(() => setStatus({ enabled: false, provider: "none" }));
+    getUiConfig().then((c: any) => setVoice({ in: !!c.voice_in, out: !!c.voice_out })).catch(() => {});
+    loadConvs();
+    if (convId) loadConv(convId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
 
-  async function send() {
-    const text = input.trim();
-    if (!text || busy) return;
-    const history = messages.map((m) => ({ role: m.role, content: m.content }));
-    setMessages((m) => [...m, { role: "user", content: text }]);
+  async function loadConvs() {
+    try { const { data } = await api.get<Conv[]>("/ai/conversations"); setConvs(data); } catch { /* */ }
+  }
+  async function loadConv(id: number) {
+    try {
+      const { data } = await api.get(`/ai/conversations/${id}`);
+      setConvId(id); localStorage.setItem(CONV_KEY, String(id));
+      setMessages(data.messages.map((m: any) => ({ role: m.role, content: m.content, actions: m.actions })));
+    } catch { newChat(); }
+  }
+  function newChat() { setConvId(null); localStorage.removeItem(CONV_KEY); setMessages([]); }
+
+  function setLastAssistant(content: string, actions?: Action[]) {
+    setMessages((m) => {
+      const c = [...m];
+      c[c.length - 1] = { role: "assistant", content, actions };
+      return c;
+    });
+  }
+
+  async function speakText(text: string) {
+    if (!speak || !text) return;
+    if (voice.out) {
+      try {
+        const res = await fetch("/api/ai/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+          body: JSON.stringify({ text: text.slice(0, 4000) }),
+        });
+        if (res.ok) { new Audio(URL.createObjectURL(await res.blob())).play(); return; }
+      } catch { /* fall through to browser TTS */ }
+    }
+    window.speechSynthesis?.cancel();
+    window.speechSynthesis?.speak(new SpeechSynthesisUtterance(text.slice(0, 600)));
+  }
+
+  async function send(text?: string) {
+    const msg = (text ?? input).trim();
+    if (!msg || busy) return;
+    setMessages((m) => [...m, { role: "user", content: msg }, { role: "assistant", content: "" }]);
     setInput("");
     setBusy(true);
+    let reply = "";
+    let actions: Action[] = [];
     try {
-      const { data } = await api.post("/ai/chat", { message: text, history });
-      setMessages((m) => [...m, { role: "assistant", content: data.reply, actions: data.actions }]);
+      const res = await fetch("/api/ai/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ message: msg, conversation_id: convId }),
+      });
+      if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i: number;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const line = buf.slice(0, i).split("\n").find((l) => l.startsWith("data:"));
+          buf = buf.slice(i + 2);
+          if (!line) continue;
+          const ev = JSON.parse(line.slice(5).trim());
+          if (ev.type === "meta" && ev.conversation_id) {
+            setConvId(ev.conversation_id); localStorage.setItem(CONV_KEY, String(ev.conversation_id));
+          } else if (ev.type === "token") {
+            reply += ev.text; setLastAssistant(reply);
+          } else if (ev.type === "done") {
+            reply = ev.reply ?? reply; actions = ev.actions || [];
+            setLastAssistant(reply, actions);
+          } else if (ev.type === "error") {
+            setLastAssistant(`⚠️ ${ev.detail}`);
+          }
+        }
+      }
+      if (reply) speakText(reply);
+      loadConvs();
     } catch (e: any) {
-      const detail = e?.response?.data?.detail || e.message;
-      setMessages((m) => [...m, { role: "assistant", content: `⚠️ ${detail}` }]);
+      setLastAssistant(`⚠️ ${e?.message || "request failed"}`);
     } finally {
       setBusy(false);
     }
   }
 
+  // ----- mic: server STT (offline) preferred, else browser Web Speech -----
+  async function toggleMic() {
+    if (listening) {
+      recRef.current?.stop?.();
+      mediaRef.current?.stop?.();
+      setListening(false);
+      return;
+    }
+    if (voice.in && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mr = new MediaRecorder(stream);
+        chunksRef.current = [];
+        mr.ondataavailable = (e) => chunksRef.current.push(e.data);
+        mr.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+          const fd = new FormData(); fd.append("file", blob, "audio.webm");
+          try { const { data } = await api.post("/ai/stt", fd); if (data.text) send(data.text); } catch { /* */ }
+        };
+        mediaRef.current = mr; mr.start(); setListening(true);
+      } catch { setListening(false); }
+      return;
+    }
+    if (!SR) return;
+    const rec = new SR();
+    rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = (e: any) => {
+      const t = Array.from(e.results).map((r: any) => r[0].transcript).join("");
+      setInput(t);
+      if (e.results[e.results.length - 1].isFinal) { setListening(false); send(t); }
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec; setListening(true); rec.start();
+  }
+
+  function toggleSpeak() {
+    setSpeak((s) => { const n = !s; localStorage.setItem(SPEAK_KEY, n ? "1" : "0"); if (!n) window.speechSynthesis?.cancel(); return n; });
+  }
+
+  const micAvailable = voice.in || !!SR;
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height }}>
+      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ px: 1, py: 0.5, borderBottom: 1, borderColor: "divider" }}>
+        <PsychologyIcon fontSize="small" color="primary" />
+        <Typography variant="caption" sx={{ fontWeight: 700, flexGrow: 1 }}>Assistant</Typography>
+        <Tooltip title="New chat"><IconButton size="small" onClick={newChat}><AddCommentIcon fontSize="small" /></IconButton></Tooltip>
+        <Tooltip title="History"><IconButton size="small" onClick={(e) => { loadConvs(); setHistAnchor(e.currentTarget); }}><HistoryIcon fontSize="small" /></IconButton></Tooltip>
+        <Tooltip title={`Voice replies: ${speak ? "on" : "off"}${voice.out ? " (local)" : ""}`}>
+          <IconButton size="small" color={speak ? "primary" : "default"} onClick={toggleSpeak}>
+            {speak ? <VolumeUpIcon fontSize="small" /> : <VolumeOffIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+      </Stack>
+      <Menu anchorEl={histAnchor} open={!!histAnchor} onClose={() => setHistAnchor(null)}>
+        {convs.length === 0 && <MenuItem disabled>No past chats</MenuItem>}
+        {convs.map((c) => (
+          <MenuItem key={c.id} selected={c.id === convId} onClick={() => { loadConv(c.id); setHistAnchor(null); }}>
+            {c.title || `Chat ${c.id}`}
+          </MenuItem>
+        ))}
+      </Menu>
+
       {status && !status.enabled && (
         <Alert severity="info" sx={{ m: 1 }}>
-          AI isn't configured. Set <code>UPM_LLM_PROVIDER</code> (anthropic or openai) + key/base URL.
+          AI isn't configured. Set <code>UPM_LLM_PROVIDER</code> (anthropic / openai / ollama) + key/base URL.
         </Alert>
       )}
       <Box sx={{ flexGrow: 1, overflowY: "auto", p: 1.5, minHeight: 0 }}>
         {messages.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
             Ask about your data — e.g. “average CS traffic by region”, or “build a dashboard of
-            drop rate by governorate”. I answer with real SQL over your DuckDB tables.
+            drop rate by governorate”. I remember our chats and what you care about. 🎙️ tap the mic to
+            talk; 🔊 to hear replies.
           </Typography>
         )}
         <Stack spacing={1.5}>
@@ -65,27 +225,30 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
                 bgcolor: m.role === "user" ? "primary.main" : "grey.100",
                 color: m.role === "user" ? "primary.contrastText" : "text.primary",
               }}>
-                {m.content}
+                {m.content || (busy && m.role === "assistant" ? "▍" : "")}
               </Box>
               {m.actions?.map((a, j) => <ActionCard key={j} a={a} nav={nav} />)}
             </Box>
           ))}
-          {busy && (
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ color: "text.secondary" }}>
-              <CircularProgress size={16} /><Typography variant="caption">thinking…</Typography>
-            </Stack>
-          )}
           <div ref={endRef} />
         </Stack>
       </Box>
-      <Stack direction="row" spacing={1} sx={{ p: 1, borderTop: 1, borderColor: "divider" }}>
+      <Stack direction="row" spacing={1} sx={{ p: 1, borderTop: 1, borderColor: "divider" }} alignItems="center">
+        {micAvailable && (
+          <Tooltip title={listening ? "Listening… tap to stop" : `Speak${voice.in ? " (local)" : ""}`}>
+            <IconButton color={listening ? "error" : "default"} onClick={toggleMic}
+              sx={listening ? { animation: "pulse 1.2s infinite", "@keyframes pulse": { "0%,100%": { opacity: 1 }, "50%": { opacity: 0.4 } } } : undefined}>
+              {listening ? <MicIcon /> : <MicOffIcon />}
+            </IconButton>
+          </Tooltip>
+        )}
         <TextField
-          fullWidth size="small" placeholder="Ask the assistant…" value={input}
+          fullWidth size="small" placeholder={listening ? "Listening…" : "Ask the assistant…"} value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
           disabled={busy}
         />
-        <IconButton color="primary" onClick={send} disabled={busy || !input.trim()}><SendIcon /></IconButton>
+        <IconButton color="primary" onClick={() => send()} disabled={busy || !input.trim()}><SendIcon /></IconButton>
       </Stack>
     </Box>
   );
@@ -111,6 +274,9 @@ function ActionCard({ a, nav }: { a: Action; nav: (p: string) => void }) {
         )}
       </Box>
     );
+  }
+  if (a.kind === "remembered") {
+    return <Chip size="small" sx={{ mt: 0.5 }} color="secondary" variant="outlined" icon={<PsychologyIcon />} label={`remembered: ${a.content}`} />;
   }
   if (a.kind === "created_dashboard") {
     return <Button size="small" sx={{ mt: 0.5 }} variant="outlined" onClick={() => nav(`/dashboards/${a.dashboard_id}`)}>✓ Open created dashboard</Button>;

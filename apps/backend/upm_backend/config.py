@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     llm_max_steps: int = 6                 # tool-calling loop cap
     llm_sql_row_cap: int = 2000            # cap on rows the agent's SQL tool returns
 
+    # Voice (Phase B) — local, OpenAI-compatible STT/TTS (e.g. `speaches`: faster-whisper +
+    # Piper, fully offline). Empty => the frontend falls back to the browser Web Speech API.
+    voice_base_url: str | None = None      # e.g. http://localhost:8000/v1
+    voice_api_key: str | None = None
+    stt_model: str = "Systran/faster-whisper-small"
+    tts_model: str = "speaches-ai/piper-en_US-amy-low"
+    tts_voice: str = "amy"
+
     @property
     def ai_enabled(self) -> bool:
         return self.llm_provider in ("anthropic", "openai") and bool(self.llm_api_key or self.llm_base_url)

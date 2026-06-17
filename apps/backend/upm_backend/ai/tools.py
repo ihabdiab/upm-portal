@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
-from upm_control_plane.models import Dashboard, TableRegistry
+from upm_control_plane.models import AiMemory, Dashboard, TableRegistry
 from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
 from upm_backend.audit import record_audit
@@ -55,6 +55,17 @@ TOOL_DEFS: list[dict] = [
                 "viz": {"type": "object"},
             },
             "required": ["type", "table", "query"],
+        },
+    },
+    {
+        "name": "remember",
+        "description": "Save a durable fact or preference about THIS user to recall in future "
+                       "chats (e.g. their name, the KPIs/regions they care about, default chart "
+                       "style). Use when the user shares a lasting preference or asks you to remember.",
+        "parameters": {
+            "type": "object",
+            "properties": {"fact": {"type": "string", "description": "a concise fact to remember"}},
+            "required": ["fact"],
         },
     },
     {
@@ -147,6 +158,15 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             }
             tc.actions.append({"kind": "proposed_widget", "widget": widget})
             return "proposed a chart for the user to review"
+
+        if name == "remember":
+            fact = (args.get("fact") or "").strip()
+            if not fact:
+                return "error: empty fact"
+            tc.session.add(AiMemory(user_id=tc.ctx.user.id, content=fact[:1000]))
+            tc.session.flush()
+            tc.actions.append({"kind": "remembered", "content": fact})
+            return "saved to long-term memory"
 
         if name == "create_transform_job":
             if "job:author" not in tc.ctx.capabilities:
