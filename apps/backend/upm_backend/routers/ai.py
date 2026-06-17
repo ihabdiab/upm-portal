@@ -6,14 +6,18 @@ checks on saves, auth required, no write path / no Oracle.
 
 from __future__ import annotations
 
+import json
+
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from upm_control_plane import session_scope
 from upm_control_plane.models import AiConversation, AiMemory, AiMessage
 from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
-from upm_backend.ai.agent import run_agent
+from upm_backend.ai.agent import run_agent, run_agent_stream
 from upm_backend.ai.providers import get_provider
 from upm_backend.ai.tools import ToolContext
 from upm_backend.config import Settings, get_settings
@@ -30,6 +34,14 @@ class ChatRequest(BaseModel):
 
 class MemoryIn(BaseModel):
     content: str = Field(min_length=1, max_length=1000)
+
+
+class TtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+def _voice_headers(settings: Settings) -> dict:
+    return {"Authorization": f"Bearer {settings.voice_api_key}"} if settings.voice_api_key else {}
 
 
 def _own_conversation(session: Session, ctx: UserContext, conv_id: int) -> AiConversation:
@@ -133,6 +145,54 @@ def delete_memory(
     session.delete(m)
 
 
+# ----- voice (Phase B): proxy to a local OpenAI-compatible STT/TTS server ------
+
+@router.post("/stt")
+def speech_to_text(
+    file: UploadFile = File(...),
+    _: UserContext = Depends(get_user_context),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    if not settings.voice_base_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "voice STT not configured (set UPM_VOICE_BASE_URL)")
+    audio = file.file.read()
+    try:
+        with httpx.Client(timeout=120) as cx:
+            r = cx.post(
+                f"{settings.voice_base_url}/audio/transcriptions",
+                headers=_voice_headers(settings),
+                files={"file": (file.filename or "audio.webm", audio, file.content_type or "audio/webm")},
+                data={"model": settings.stt_model},
+            )
+            r.raise_for_status()
+            return {"text": r.json().get("text", "")}
+    except httpx.HTTPError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"STT failed: {e}")
+
+
+@router.post("/tts")
+def text_to_speech(
+    body: TtsIn,
+    _: UserContext = Depends(get_user_context),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    if not settings.voice_base_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "voice TTS not configured (set UPM_VOICE_BASE_URL)")
+    try:
+        with httpx.Client(timeout=120) as cx:
+            r = cx.post(
+                f"{settings.voice_base_url}/audio/speech",
+                headers=_voice_headers(settings),
+                json={"model": settings.tts_model, "voice": settings.tts_voice, "input": body.text},
+            )
+            r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"TTS failed: {e}")
+    return Response(content=r.content, media_type=r.headers.get("content-type", "audio/mpeg"))
+
+
 # ----- chat --------------------------------------------------------------------
 
 @router.post("/chat")
@@ -190,3 +250,70 @@ def chat(
         "provider": settings.llm_provider,
         "model": settings.llm_model,
     }
+
+
+def _sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj, default=str)}\n\n"
+
+
+@router.post("/chat/stream")
+def chat_stream(
+    body: ChatRequest,
+    ctx: UserContext = Depends(get_user_context),
+    services=Depends(get_services),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    """Token-by-token SSE. Streams the final answer live; tool turns run server-side. Persists
+    the turn when done (in its own session, since streaming outlives the request scope)."""
+    if settings.llm_provider == "none":
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI is not configured.")
+    try:
+        provider = get_provider(settings)
+    except RuntimeError as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+
+    def gen():
+        try:
+            with session_scope() as s:
+                if body.conversation_id is not None:
+                    conv = s.get(AiConversation, body.conversation_id)
+                    if conv is None or conv.user_id != ctx.user.id:
+                        yield _sse({"type": "error", "detail": "conversation not found"})
+                        return
+                else:
+                    conv = AiConversation(user_id=ctx.user.id, title=body.message[:60])
+                    s.add(conv)
+                    s.flush()
+                prior = (
+                    s.query(AiMessage).filter(AiMessage.conversation_id == conv.id)
+                    .order_by(AiMessage.id).all()
+                )
+                history = [{"role": m.role, "content": m.content} for m in prior]
+                tc = ToolContext(ctx=ctx, session=s, services=services, settings=settings, actions=[])
+
+                yield _sse({"type": "meta", "conversation_id": conv.id})
+                reply = ""
+                try:
+                    for kind, payload in run_agent_stream(
+                        provider, tc, history, body.message, settings.llm_max_steps
+                    ):
+                        if kind == "token":
+                            yield _sse({"type": "token", "text": payload})
+                        elif kind == "done":
+                            reply = payload["reply"]
+                            yield _sse({"type": "done", "reply": reply,
+                                        "actions": payload["actions"], "conversation_id": conv.id})
+                except httpx.HTTPError as e:
+                    yield _sse({"type": "error", "detail": f"LLM call failed: {e}"})
+                    return
+
+                s.add(AiMessage(conversation_id=conv.id, role="user", content=body.message))
+                s.add(AiMessage(conversation_id=conv.id, role="assistant",
+                                content=reply, actions=tc.actions or None))
+                if conv.title == "New chat":
+                    conv.title = body.message[:60]
+        except Exception as e:  # noqa: BLE001 - surface as an SSE error, don't 500 mid-stream
+            yield _sse({"type": "error", "detail": str(e)})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"})

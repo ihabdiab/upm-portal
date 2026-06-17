@@ -3,6 +3,8 @@ read-only SQL answer and an agent 'save' (create_dashboard)."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -149,6 +151,28 @@ def test_remember_tool_stores_long_term_memory(client):
     add = client.post("/api/ai/memory", headers=h, json={"content": "call me Captain"})
     assert add.status_code == 201
     assert client.delete(f"/api/ai/memory/{add.json()['id']}", headers=h).status_code == 204
+
+
+def test_chat_stream_emits_tokens_and_persists(client):
+    from upm_backend.ai.providers import LLMResult, set_mock_script
+
+    h = _auth(client)
+    set_mock_script([LLMResult(text="Hello streamed world")])
+    events = []
+    with client.stream("POST", "/api/ai/chat/stream", headers=h, json={"message": "hi"}) as r:
+        assert r.status_code == 200
+        for line in r.iter_lines():
+            if line and line.startswith("data:"):
+                events.append(json.loads(line[5:].strip()))
+
+    types = [e["type"] for e in events]
+    assert "token" in types and "done" in types
+    done = next(e for e in events if e["type"] == "done")
+    assert "Hello streamed world" in done["reply"]
+
+    conv_id = done["conversation_id"]
+    msgs = client.get(f"/api/ai/conversations/{conv_id}", headers=h).json()["messages"]
+    assert any(m["role"] == "assistant" and "streamed" in m["content"] for m in msgs)
 
 
 def test_chat_503_when_disabled(client, monkeypatch):

@@ -95,6 +95,52 @@ class OpenAICompatProvider:
         ]
         return LLMResult(text=msg.get("content"), tool_calls=calls)
 
+    def stream(self, messages: list[dict], tools: list[dict]):
+        """Yield ('text', chunk) as content streams, then ('final', LLMResult) with any
+        accumulated tool calls. Real token streaming for Ollama/vLLM/etc."""
+        body = {
+            "model": self.model, "max_tokens": self.max_tokens, "stream": True,
+            "messages": _to_openai(messages),
+            "tools": [
+                {"type": "function", "function": {
+                    "name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
+                for t in tools
+            ],
+        }
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        text_parts: list[str] = []
+        tool_acc: dict[int, dict] = {}
+        with httpx.stream("POST", f"{self.base}/chat/completions", json=body, timeout=180,
+                          headers=headers) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(payload)["choices"][0]["delta"]
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
+                if delta.get("content"):
+                    text_parts.append(delta["content"])
+                    yield ("text", delta["content"])
+                for tc in delta.get("tool_calls") or []:
+                    acc = tool_acc.setdefault(tc.get("index", 0), {"id": "", "name": "", "args": ""})
+                    if tc.get("id"):
+                        acc["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        acc["name"] = fn["name"]
+                    if fn.get("arguments"):
+                        acc["args"] += fn["arguments"]
+        calls = [
+            ToolCall(id=a["id"] or f"c{i}", name=a["name"], args=json.loads(a["args"] or "{}"))
+            for i, a in sorted(tool_acc.items()) if a["name"]
+        ]
+        yield ("final", LLMResult(text="".join(text_parts) or None, tool_calls=calls))
+
 
 class MockProvider:
     """Replays a scripted list of LLMResults — for tests and offline demos."""

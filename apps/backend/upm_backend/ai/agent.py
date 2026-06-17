@@ -6,7 +6,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 from upm_control_plane.models import AiMemory, TableRegistry
 
-from upm_backend.ai.providers import ToolCall
+from upm_backend.ai.providers import LLMResult, ToolCall
 from upm_backend.ai.tools import TOOL_DEFS, ToolContext, execute_tool
 
 
@@ -65,4 +65,44 @@ def run_agent(provider, tc: ToolContext, history: list[dict], user_msg: str, max
     return {"reply": final.text or "(reached the step limit)", "actions": tc.actions}
 
 
-__all__ = ["run_agent", "build_system_prompt", "ToolCall"]
+def run_agent_stream(provider, tc: ToolContext, history: list[dict], user_msg: str, max_steps: int):
+    """Generator: yields ('token', str) as the final answer streams, then ('done', {reply,
+    actions}). Tool turns aren't streamed (tools run server-side); their text is skipped.
+    Falls back to chunking when the provider can't stream (e.g. mock/anthropic)."""
+    if not hasattr(provider, "stream"):
+        result = run_agent(provider, tc, history, user_msg, max_steps)
+        for word in (result["reply"] or "").split(" "):
+            yield ("token", word + " ")
+        yield ("done", result)
+        return
+
+    messages: list[dict] = [{"role": "system", "text": build_system_prompt(tc.session, tc)}]
+    for m in history:
+        if m.get("role") in ("user", "assistant") and m.get("content"):
+            messages.append({"role": m["role"], "text": m["content"]})
+    messages.append({"role": "user", "text": user_msg})
+
+    for _ in range(max_steps):
+        streamed: list[str] = []
+        result: LLMResult | None = None
+        for kind, payload in provider.stream(messages, TOOL_DEFS):
+            if kind == "text":
+                streamed.append(payload)
+                yield ("token", payload)
+            elif kind == "final":
+                result = payload
+        if result is None or not result.tool_calls:
+            reply = (result.text if result else None) or "".join(streamed)
+            yield ("done", {"reply": reply, "actions": tc.actions})
+            return
+        # Tool turn: discard any partial streamed text, execute tools, loop.
+        messages.append({"role": "assistant", "text": result.text, "tool_calls": result.tool_calls})
+        for call in result.tool_calls:
+            content = execute_tool(call.name, call.args, tc)
+            messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name,
+                             "content": content})
+
+    yield ("done", {"reply": "(reached the step limit)", "actions": tc.actions})
+
+
+__all__ = ["run_agent", "run_agent_stream", "build_system_prompt", "ToolCall"]
