@@ -53,8 +53,22 @@ needs attention.
 a stub gateway (deterministic outlier), and the endpoints over demo data (structure, 404, briefing
 lines); ruff clean; frontend builds.
 
-## Part 3 — Dashboard UX (planned)
-Drag-and-drop layout, cascading filters, templates/clone.
+## Part 3 — Dashboard UX: drag-and-drop layout ✅
+**Goal:** the builder feels like a product, not a coordinate form.
+
+- A shared **`DashboardGrid`** (react-grid-layout, 12-col) used by both the viewer (static) and
+  the builder (drag/resize). Dragging is constrained to a tile header handle so widget contents
+  stay interactive; resizing is corner-grab.
+- The builder gains a **WYSIWYG "Arrange layout" canvas** rendering live widget tiles you drag and
+  resize; positions write straight back to each widget's `{x,y,w,h}` and save with the dashboard.
+  The old per-widget numeric x/y/w/h form is replaced by a position summary + the canvas.
+- The viewer renders through the same grid (pixel parity with the builder) and gains an **Edit**
+  shortcut for authors.
+
+*Verified:* frontend builds (react-grid-layout integrated, 2491 modules); no backend/schema change
+(widget `grid` model unchanged), existing dashboard tests still green.
+
+Deferred to a later pass: cascading global filters, templates/clone.
 
 ## Part 4 — GraphRAG knowledge layer (planned)
 sites↔cells↔incidents↔docs; optional Obsidian source.

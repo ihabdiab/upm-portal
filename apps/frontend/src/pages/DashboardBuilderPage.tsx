@@ -22,10 +22,14 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddIcon from "@mui/icons-material/Add";
+import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import { api } from "../api/client";
 import type { ProjectOut, TableSummary, Widget } from "../api/types";
 import WidgetRenderer, { effectiveViz } from "../components/WidgetRenderer";
+import DashboardGrid from "../components/DashboardGrid";
 import { CHART_TYPES } from "../components/charts/util";
+
+const ROW_H = 40;
 
 const TYPES = [...CHART_TYPES, "kpi", "table"];
 const AGG_FNS = ["sum", "avg", "min", "max", "count", "count_distinct", "median", "stddev"];
@@ -88,6 +92,9 @@ export default function DashboardBuilderPage() {
   function updateViz(i: number, patch: Record<string, any>) {
     setWidgets((ws) => ws.map((w, j) => (j === i ? { ...w, viz: { ...w.viz, ...patch } } : w)));
   }
+  function applyLayout(next: Record<string, { x: number; y: number; w: number; h: number }>) {
+    setWidgets((ws) => ws.map((w) => (next[w.id] ? { ...w, grid: next[w.id] } : w)));
+  }
 
   async function save() {
     setBusy(true);
@@ -127,6 +134,43 @@ export default function DashboardBuilderPage() {
           </TextField>
         )}
       </Stack>
+
+      {widgets.length > 0 && (
+        <Card variant="outlined" sx={{ mb: 3, bgcolor: "grey.50" }}>
+          <CardContent>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Arrange layout</Typography>
+            <Typography variant="caption" color="text.secondary">
+              Drag tiles by their header to move; drag a corner to resize. Positions save with the dashboard.
+            </Typography>
+            <Box sx={{ mt: 1 }}>
+              <DashboardGrid
+                widgets={widgets}
+                rowHeight={ROW_H}
+                editable
+                onLayoutChange={applyLayout}
+                renderItem={(w) => (
+                  <Box sx={{ height: "100%", display: "flex", flexDirection: "column",
+                    border: 1, borderColor: "divider", borderRadius: 1, overflow: "hidden", bgcolor: "background.paper" }}>
+                    <Stack className="rgl-drag" direction="row" alignItems="center" spacing={0.5}
+                      sx={{ px: 0.5, py: 0.25, bgcolor: "grey.100", cursor: "move", borderBottom: 1, borderColor: "divider" }}>
+                      <DragIndicatorIcon fontSize="small" sx={{ color: "text.disabled" }} />
+                      <Chip size="small" label={w.type} variant="outlined" />
+                      <Typography variant="caption" noWrap sx={{ flexGrow: 1 }}>{w.title || "(untitled)"}</Typography>
+                    </Stack>
+                    <Box sx={{ flexGrow: 1, minHeight: 0 }}>
+                      {w.source.table
+                        ? <WidgetRenderer widget={w} height={w.grid.h * ROW_H + (w.grid.h - 1) * 16 - 28} />
+                        : <Box sx={{ display: "grid", placeItems: "center", height: "100%" }}>
+                            <Typography variant="caption" color="text.secondary">pick a table below</Typography>
+                          </Box>}
+                    </Box>
+                  </Box>
+                )}
+              />
+            </Box>
+          </CardContent>
+        </Card>
+      )}
 
       {widgets.map((w, i) => {
         const cols = colsByTable[w.source.table] ?? [];
@@ -251,11 +295,11 @@ export default function DashboardBuilderPage() {
                     )}
 
                     <Divider textAlign="left"><Typography variant="caption">Layout</Typography></Divider>
-                    <Stack direction="row" spacing={2}>
-                      {(["x", "y", "w", "h"] as const).map((k) => (
-                        <TextField key={k} label={k} type="number" value={(w.grid as any)[k]} sx={{ width: 80 }}
-                          onChange={(e) => update(i, { grid: { ...w.grid, [k]: Number(e.target.value) } })} />
-                      ))}
+                    <Stack direction="row" spacing={2} alignItems="center">
+                      <Typography variant="caption" color="text.secondary">
+                        Position {w.grid.w}×{w.grid.h} at ({w.grid.x},{w.grid.y}) — drag/resize in the
+                        “Arrange layout” canvas above.
+                      </Typography>
                       <Box sx={{ flexGrow: 1 }} />
                       <Button color="error" startIcon={<DeleteIcon />} onClick={() => setWidgets((ws) => ws.filter((_, j) => j !== i))}>
                         Remove widget
