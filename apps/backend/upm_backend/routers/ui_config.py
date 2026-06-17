@@ -23,4 +23,6 @@ def ui_config(
         # the browser Web Speech API (fully offline). Otherwise it falls back to the browser.
         "voice_in": bool(settings.voice_base_url),
         "voice_out": bool(settings.voice_base_url),
+        # URL of an embedded kepler.gl container (explore-only twin window), or None.
+        "kepler_url": settings.kepler_url or None,
     }
