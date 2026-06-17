@@ -16,6 +16,7 @@ x-backend-env: &backend-env
   UPM_SECRET_KEY: ${UPM_SECRET_KEY:-dev-insecure-secret-key-change-me}
   UPM_STALE_K: ${UPM_STALE_K:-2.0}
   UPM_BASEMAP_STYLE_URL: ${UPM_BASEMAP_STYLE_URL:-}
+  UPM_KEPLER_URL: ${UPM_KEPLER_URL:-http://localhost:8080}
   UPM_LLM_PROVIDER: ${UPM_LLM_PROVIDER:-none}
   UPM_LLM_API_KEY: ${UPM_LLM_API_KEY:-}
   UPM_LLM_BASE_URL: ${UPM_LLM_BASE_URL:-}
@@ -139,6 +140,12 @@ services:
       - grafanadata:/var/lib/grafana
     ports:
       - "3000:3000"
+
+  # Kepler.gl twin window (explore-only), embedded by the frontend's Kepler tab.
+  kepler:
+    image: krishnakhadka/keplergl:latest
+    ports:
+      - "8080:8080"
 
 volumes:
   pgdata:

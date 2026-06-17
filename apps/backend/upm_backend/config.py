@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     # Server-clamped row cap for the Explore map preview of an unsaved join.
     explore_preview_max_rows: int = 10000
 
+    # Kepler.gl twin window (explore-only) — URL of a kepler.gl container to embed in an
+    # iframe (run: docker run -p 8080:8080 -d krishnakhadka/keplergl:latest). Empty => the
+    # Kepler tab shows setup instructions instead of an iframe.
+    kepler_url: str | None = None
+
     @property
     def dev_mode(self) -> bool:
         return not self.redis_url

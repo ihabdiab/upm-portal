@@ -27,6 +27,7 @@ import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
 import WorkHistoryOutlinedIcon from "@mui/icons-material/WorkHistoryOutlined";
 import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
@@ -40,6 +41,7 @@ const NAV = [
   { to: "/jobs", label: "Jobs", cap: "job:author", icon: <WorkHistoryOutlinedIcon /> },
   { to: "/connections", label: "Connections", cap: "job:author", icon: <CableOutlinedIcon /> },
   { to: "/explore", label: "Explore", cap: "job:author", icon: <ExploreOutlinedIcon /> },
+  { to: "/kepler", label: "Kepler", cap: "job:author", icon: <PublicOutlinedIcon /> },
   { to: "/wrangle", label: "Wrangle", cap: "job:author", icon: <CleaningServicesOutlinedIcon /> },
   { to: "/assistant", label: "Assistant", cap: "project:view", icon: <AutoAwesomeOutlinedIcon /> },
 ];

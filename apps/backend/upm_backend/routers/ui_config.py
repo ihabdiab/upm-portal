@@ -19,4 +19,6 @@ def ui_config(
     return {
         # None/"" => frontend renders the offline dark-canvas fallback.
         "basemap_style_url": settings.basemap_style_url or None,
+        # URL of an embedded kepler.gl container (explore-only twin window), or None.
+        "kepler_url": settings.kepler_url or None,
     }
