@@ -10,6 +10,7 @@ project's progress is legible without reading git history.
 | [0002](0002-phase3-echarts-maps.md) | Phase 3 — ECharts chart engine + MapLibre/deck.gl geospatial Explore | ✅ Merged to `main` |
 | [0003](0003-viz-wrangle-ai.md) | Visualization + Wrangler + on-prem AI assistant | ✅ Shipped on `main` · tag `v0.3.0-phase3-viz-ai` |
 | [0004](0004-unified-jarvis-maps-kepler.md) | Unified: Explore Studio (3D) + Jarvis (memory/voice/streaming) + Kepler | ✅ Merged to `main` · tag `v0.4.0` |
+| [0005](0005-production-hardening.md) | Production hardening — ops/observability, proactive AI, dashboard UX, GraphRAG | 🚧 In progress on `main` |
 
 Branch policy: feature work happens on a branch (e.g. `feature/phase3-echarts-maps`); `main` holds
 reviewed, merged milestones.

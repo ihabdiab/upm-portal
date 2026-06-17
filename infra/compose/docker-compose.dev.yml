@@ -10,13 +10,15 @@ x-backend-env: &backend-env
   UPM_LANDING_DIR: /data/landing
   UPM_EXPORT_DIR: /data/exports
   UPM_UPLOAD_DIR: /data/uploads
+  UPM_BACKUP_DIR: /data/backups
+  UPM_LANDING_RETENTION_DAYS: ${UPM_LANDING_RETENTION_DAYS:-14}
   UPM_SOURCE_TYPE: ${UPM_SOURCE_TYPE:-synthetic}
   UPM_ALLOWED_SOURCE_SCHEMAS: ${UPM_ALLOWED_SOURCE_SCHEMAS:-SON}
   UPM_JWT_SECRET: ${UPM_JWT_SECRET:-dev-insecure-change-me-0123456789abcdef}
   UPM_SECRET_KEY: ${UPM_SECRET_KEY:-dev-insecure-secret-key-change-me}
   UPM_STALE_K: ${UPM_STALE_K:-2.0}
   UPM_BASEMAP_STYLE_URL: ${UPM_BASEMAP_STYLE_URL:-}
-  UPM_KEPLER_URL: ${UPM_KEPLER_URL:-http://localhost:8080}
+  UPM_KEPLER_URL: ${UPM_KEPLER_URL:-http://localhost:8088}
   UPM_LLM_PROVIDER: ${UPM_LLM_PROVIDER:-none}
   UPM_LLM_API_KEY: ${UPM_LLM_API_KEY:-}
   UPM_LLM_BASE_URL: ${UPM_LLM_BASE_URL:-}
@@ -127,8 +129,11 @@ services:
     image: prom/prometheus:latest
     volumes:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "9090:9090"
+    depends_on:
+      - backend
 
   grafana:
     image: grafana/grafana:latest
@@ -142,10 +147,11 @@ services:
       - "3000:3000"
 
   # Kepler.gl twin window (explore-only), embedded by the frontend's Kepler tab.
+  # Host 8088 (the frontend already owns 8080); UPM_KEPLER_URL points here.
   kepler:
     image: krishnakhadka/keplergl:latest
     ports:
-      - "8080:8080"
+      - "8088:8080"
 
 volumes:
   pgdata:

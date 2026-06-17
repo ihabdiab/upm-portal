@@ -14,6 +14,7 @@ import JobBuilderPage from "./pages/JobBuilderPage";
 import ConnectionsPage from "./pages/ConnectionsPage";
 import IngestWizardPage from "./pages/IngestWizardPage";
 import KeplerPage from "./pages/KeplerPage";
+import SystemHealthPage from "./pages/SystemHealthPage";
 
 // Explore pulls in deck.gl + maplibre — load it only when visited.
 const ExplorePage = lazy(() => import("./pages/ExplorePage"));
@@ -57,6 +58,7 @@ export default function App() {
         {canAuthorJobs && <Route path="/ingest" element={<IngestWizardPage />} />}
         {canAuthorJobs && <Route path="/connections" element={<ConnectionsPage />} />}
         {canAuthorJobs && <Route path="/kepler" element={<KeplerPage />} />}
+        {canAuthorJobs && <Route path="/system" element={<SystemHealthPage />} />}
         {canAuthorJobs && (
           <Route
             path="/explore"

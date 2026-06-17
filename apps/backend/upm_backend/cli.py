@@ -172,6 +172,54 @@ def cmd_geo_demo(args: argparse.Namespace) -> None:
     print("or go to Explore to build your own. Login: admin@upm.com / admin12345")
 
 
+def cmd_backup(args: argparse.Namespace) -> None:
+    """Snapshot the analytics DB (EXPORT DATABASE) to a timestamped backup directory."""
+    settings = apply_runtime_env(get_settings())
+    from upm_dataplane import get_gateway
+
+    from upm_backend.maintenance import backup_database, prune_backups
+
+    gw = get_gateway()
+    try:
+        manifest = backup_database(gw, settings, dest=args.dest)
+    finally:
+        gw.close()
+    print(json.dumps(manifest, indent=2, default=str))
+    if args.keep:
+        print(json.dumps(prune_backups(settings, args.keep), indent=2))
+
+
+def cmd_restore(args: argparse.Namespace) -> None:
+    """Recover the analytics DB from a backup directory (IMPORT DATABASE)."""
+    apply_runtime_env(get_settings())
+    from upm_dataplane import get_gateway
+
+    from upm_backend.maintenance import restore_database
+
+    gw = get_gateway()
+    try:
+        result = restore_database(gw, args.src)
+    finally:
+        gw.close()
+    print(json.dumps(result, indent=2, default=str))
+
+
+def cmd_maintain(args: argparse.Namespace) -> None:
+    """Retention + compaction: prune old landing files and CHECKPOINT the DB."""
+    settings = apply_runtime_env(get_settings())
+    from upm_dataplane import get_gateway
+
+    from upm_backend.maintenance import compact, prune_landing
+
+    pruned = prune_landing(settings, keep_days=args.keep_days)
+    gw = get_gateway()
+    try:
+        compact(gw)
+    finally:
+        gw.close()
+    print(json.dumps({"landing": pruned, "compacted": True}, indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="upm", description="UPM platform CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -209,6 +257,19 @@ def main() -> None:
     )
     geo.add_argument("--sites", default="oracle-sample-data/sites.csv", help="path to sites.csv")
     geo.set_defaults(func=cmd_geo_demo)
+
+    bk = sub.add_parser("backup", help="snapshot the analytics DB (EXPORT DATABASE)")
+    bk.add_argument("--dest", default=None, help="output dir (default data/backups/backup-<ts>)")
+    bk.add_argument("--keep", type=int, default=0, help="keep only N most recent auto backups")
+    bk.set_defaults(func=cmd_backup)
+
+    rs = sub.add_parser("restore", help="recover the analytics DB from a backup dir (IMPORT DATABASE)")
+    rs.add_argument("src", help="path to a backup directory")
+    rs.set_defaults(func=cmd_restore)
+
+    mt = sub.add_parser("maintain", help="prune old landing files + CHECKPOINT (compaction)")
+    mt.add_argument("--keep-days", type=int, default=None, help="landing retention window (days)")
+    mt.set_defaults(func=cmd_maintain)
 
     args = parser.parse_args()
     args.func(args)

@@ -172,6 +172,41 @@ class DuckDBGateway:
                 table_version=version,
             )
 
+    # ----- maintenance / backup (§12) -------------------------------------
+    def checkpoint(self) -> None:
+        """Flush the WAL into the main file and reclaim space (compaction)."""
+        with self._lock:
+            self._connection().execute("CHECKPOINT")
+
+    def export_database(self, dest_dir: str) -> dict:
+        """EXPORT DATABASE to a directory as Parquet + schema/load SQL (portable backup).
+
+        The directory is created fresh; DuckDB writes schema.sql, load.sql and one Parquet
+        per table — restorable on any DuckDB via IMPORT DATABASE. Serialized by the lock so
+        the snapshot is consistent with in-flight loads.
+        """
+        with self._lock:
+            con = self._connection()
+            Path(dest_dir).mkdir(parents=True, exist_ok=True)
+            norm = str(dest_dir).replace("\\", "/").replace("'", "''")
+            con.execute(f"EXPORT DATABASE '{norm}' (FORMAT PARQUET)")
+            tables = [r[0] for r in con.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema='main'"
+            ).fetchall()]
+        return {"dest": str(dest_dir), "tables": tables, "table_count": len(tables)}
+
+    def import_database(self, src_dir: str) -> dict:
+        """IMPORT DATABASE from an export directory (recovery). Best run against a fresh
+        analytics file — IMPORT issues CREATE TABLE, so pre-existing tables will conflict."""
+        with self._lock:
+            con = self._connection()
+            norm = str(src_dir).replace("\\", "/").replace("'", "''")
+            con.execute(f"IMPORT DATABASE '{norm}'")
+            tables = [r[0] for r in con.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema='main'"
+            ).fetchall()]
+        return {"src": str(src_dir), "tables": tables, "table_count": len(tables)}
+
     # ----- registry (freshness, §10) --------------------------------------
     def _registry_row(self, session, table: str) -> TableRegistry:
         row = session.get(TableRegistry, table)

@@ -21,7 +21,11 @@ class Settings(BaseSettings):
     landing_dir: str = "./data/landing"
     export_dir: str = "./data/exports"
     upload_dir: str = "./data/uploads"
+    backup_dir: str = "./data/backups"
     max_upload_mb: int = 200
+    # Ops/retention (§12). Parquet landing files are the replay log; prune ones older than
+    # this so the landing zone doesn't grow without bound. 0 disables pruning.
+    landing_retention_days: int = 14
 
     # Redis: when unset, the backend runs in single-process "dev" mode
     # (in-memory cache, inline job runner, no Redis load-consumer thread).

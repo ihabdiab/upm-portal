@@ -30,6 +30,7 @@ import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import MonitorHeartOutlinedIcon from "@mui/icons-material/MonitorHeartOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import AssistantDock from "./ai/AssistantDock";
 import { useAuth } from "../auth/AuthContext";
@@ -44,6 +45,7 @@ const NAV = [
   { to: "/kepler", label: "Kepler", cap: "job:author", icon: <PublicOutlinedIcon /> },
   { to: "/wrangle", label: "Wrangle", cap: "job:author", icon: <CleaningServicesOutlinedIcon /> },
   { to: "/assistant", label: "Assistant", cap: "project:view", icon: <AutoAwesomeOutlinedIcon /> },
+  { to: "/system", label: "Health", cap: "job:author", icon: <MonitorHeartOutlinedIcon /> },
 ];
 
 export default function Layout({ children }: { children: ReactNode }) {

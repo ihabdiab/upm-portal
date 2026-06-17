@@ -1,0 +1,36 @@
+# UPM alerting rules. Loaded by prometheus.yml (rule_files). These fire on the
+# app-level metrics the backend exposes at /api/metrics.
+groups:
+  - name: upm-pipeline
+    rules:
+      - alert: UPMBackendDown
+        expr: up{job="upm-backend"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "UPM backend is not scrapeable"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for >2m."
+
+      - alert: UPMStaleTables
+        expr: upm_stale_tables_total > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} table(s) past their freshness budget"
+          description: "One or more tables have not refreshed within k× their schedule interval."
+
+      - alert: UPMTableStale
+        expr: upm_table_stale == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Table {{ $labels.table }} is stale"
+          description: "Table {{ $labels.table }} has not refreshed within its freshness budget."
+
+      - alert: UPMJobFailures
+        expr: increase(upm_job_runs_total{status="failed"}[1h]) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Job run failures in the last hour"
+          description: "{{ $value }} failed job run(s) observed in the last hour."
