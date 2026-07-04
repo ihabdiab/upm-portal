@@ -27,7 +27,7 @@ import { api } from "../api/client";
 import type { ProjectOut, TableSummary, Widget } from "../api/types";
 import WidgetRenderer, { effectiveViz } from "../components/WidgetRenderer";
 import DashboardGrid from "../components/DashboardGrid";
-import { CHART_TYPES } from "../components/charts/util";
+import { CHART_TYPES, sanitizeQuery } from "../components/charts/util";
 
 const ROW_H = 40;
 
@@ -100,16 +100,39 @@ export default function DashboardBuilderPage() {
     setBusy(true);
     setErr(null);
     try {
-      const definition = { version: 1, layout: { cols: 12, rowHeight: 40 }, widgets };
+      // Drop untouched-blank widgets; require a table on everything the user actually configured.
+      const kept = widgets.filter(
+        (w) => w.source.table || (w.query.aggregations ?? []).length > 0 || w.title !== "New widget",
+      );
+      const missing = kept.find((w) => !w.source.table);
+      if (missing) {
+        throw new Error(
+          `Widget "${missing.title || "(untitled)"}" has no table — pick one or remove it.`,
+        );
+      }
+      // The builder tracks the table on widget.source; the query contract requires it on
+      // query.table (same merge WidgetRenderer does at render time). sanitizeQuery also strips
+      // half-edited aggregations/sorts so the save never 422s on incomplete editor state.
+      const cleanWidgets = kept.map((w) => ({
+        ...w,
+        query: sanitizeQuery({ ...w.query, table: w.source.table }),
+      }));
+      const definition = { version: 1, layout: { cols: 12, rowHeight: 40 }, widgets: cleanWidgets };
       if (editing) {
         await api.put(`/dashboards/${id}`, { name, definition });
+        nav(`/dashboards/${id}`);
       } else {
         if (projectId === "") throw new Error("pick a project");
-        await api.post(`/projects/${projectId}/dashboards`, { name, definition });
+        const { data } = await api.post(`/projects/${projectId}/dashboards`, { name, definition });
+        nav(`/dashboards/${data.id}`);
       }
-      nav("/dashboards");
     } catch (e: any) {
-      setErr(e?.response?.data?.detail || e.message || "save failed");
+      const detail = e?.response?.data?.detail;
+      setErr(
+        typeof detail === "string" ? detail
+          : detail ? JSON.stringify(detail)
+          : e.message || "save failed",
+      );
     } finally {
       setBusy(false);
     }
