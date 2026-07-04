@@ -23,6 +23,18 @@ x-backend-env: &backend-env
   UPM_LLM_API_KEY: ${UPM_LLM_API_KEY:-}
   UPM_LLM_BASE_URL: ${UPM_LLM_BASE_URL:-}
   UPM_LLM_MODEL: ${UPM_LLM_MODEL:-claude-sonnet-4-6}
+  # Analytics engine: duckdb (default, single backend instance) | clickhouse
+  # (bring up the `clickhouse` profile; the backend may then scale).
+  UPM_ANALYTICS_ENGINE: ${UPM_ANALYTICS_ENGINE:-duckdb}
+  UPM_CLICKHOUSE_HOST: ${UPM_CLICKHOUSE_HOST:-clickhouse}
+  UPM_CLICKHOUSE_PORT: ${UPM_CLICKHOUSE_PORT:-8123}
+  UPM_CLICKHOUSE_USER: ${UPM_CLICKHOUSE_USER:-upm}
+  UPM_CLICKHOUSE_PASSWORD: ${UPM_CLICKHOUSE_PASSWORD:-upm}
+  UPM_CLICKHOUSE_DATABASE: ${UPM_CLICKHOUSE_DATABASE:-upm}
+  # Assistant MCP tools (ai:mcp-gated). Default deny of run_query keeps the native,
+  # validated run_readonly_sql tool primary — MCP adds cross-database browsing.
+  UPM_MCP_ENABLED: ${UPM_MCP_ENABLED:-0}
+  UPM_MCP_SERVERS: ${UPM_MCP_SERVERS:-[{"name":"clickhouse","transport":"http","url":"http://mcp-clickhouse:8000/mcp","auth_token":"${MCP_CLICKHOUSE_TOKEN:-dev-mcp-token}","tool_deny":["run_query"]}]}
 
 services:
   postgres:
@@ -153,7 +165,54 @@ services:
     ports:
       - "8088:8080"
 
+  # ----- ClickHouse profile (opt-in): UPM_ANALYTICS_ENGINE=clickhouse -----
+  # docker compose --profile clickhouse up -d
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    profiles: ["clickhouse"]
+    environment:
+      CLICKHOUSE_USER: ${UPM_CLICKHOUSE_USER:-upm}
+      CLICKHOUSE_PASSWORD: ${UPM_CLICKHOUSE_PASSWORD:-upm}
+      CLICKHOUSE_DB: ${UPM_CLICKHOUSE_DATABASE:-upm}
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    volumes:
+      - chdata:/var/lib/clickhouse
+    ports:
+      - "8123:8123"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Read-only MCP server over ClickHouse, consumed by the assistant (streamable HTTP).
+  mcp-clickhouse:
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp-clickhouse
+    profiles: ["clickhouse"]
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ${UPM_CLICKHOUSE_USER:-upm}
+      CLICKHOUSE_PASSWORD: ${UPM_CLICKHOUSE_PASSWORD:-upm}
+      CLICKHOUSE_DATABASE: ${UPM_CLICKHOUSE_DATABASE:-upm}
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_MCP_SERVER_TRANSPORT: http
+      CLICKHOUSE_MCP_BIND_HOST: 0.0.0.0
+      CLICKHOUSE_MCP_BIND_PORT: "8000"
+      CLICKHOUSE_MCP_AUTH_TOKEN: ${MCP_CLICKHOUSE_TOKEN:-dev-mcp-token}
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
 volumes:
   pgdata:
   appdata:
   grafanadata:
+  chdata:

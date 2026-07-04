@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     access_ttl_min: int = 60
     refresh_ttl_days: int = 7
 
+    @property
+    def jwt_secret_is_insecure(self) -> bool:
+        # Covers both known dev defaults (this file's and the Compose fallback), which
+        # share the "dev-insecure" prefix by convention.
+        return self.jwt_secret.startswith("dev-insecure")
+
+    # Per-user token buckets on the expensive endpoints. 0 disables (same convention as
+    # landing_retention_days). In-process by design: the backend is single-instance in
+    # DuckDB mode; with N replicas (ClickHouse mode) the effective limit is N x this.
+    rate_limit_query_per_min: int = 120
+    rate_limit_ai_per_min: int = 20
+
     # Read path / freshness
     stale_k: float = 2.0
     query_cache_ttl_s: int = 300
@@ -55,8 +67,31 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "claude-sonnet-4-6"  # anthropic default; for Qwen set your model name
     llm_max_tokens: int = 1500
-    llm_max_steps: int = 6                 # tool-calling loop cap
+    llm_max_steps: int = 8                 # tool-calling loop cap (MCP loops need headroom)
     llm_sql_row_cap: int = 2000            # cap on rows the agent's SQL tool returns
+    llm_max_retries: int = 2               # extra attempts on transient LLM failures
+    llm_tool_result_max_chars: int = 8000  # cap on any tool result string fed to the model
+    llm_prompt_cache: bool = True          # Anthropic: cache_control breakpoint on the system block
+    # Sampling temperature, sent by the OpenAI-compatible provider only. Never sent to
+    # Anthropic (newer Claude models reject sampling params).
+    llm_temperature: float | None = None
+
+    # MCP (Model Context Protocol) tool servers the assistant may consume. mcp_servers is a
+    # JSON array of {"name", "transport": "http"|"stdio", "url", "auth_token", "command",
+    # "args", "env", "enabled", "tool_deny": [...]}. Tools are namespaced mcp_<server>_<tool>
+    # and gated behind the ai:mcp capability.
+    mcp_enabled: bool = False
+    mcp_servers: str = ""
+    mcp_tool_timeout_s: int = 30
+
+    # Analytics engine: duckdb (dev/local, single-writer file) | clickhouse (prod, scalable).
+    analytics_engine: str = "duckdb"
+    clickhouse_host: str = "clickhouse"
+    clickhouse_port: int = 8123
+    clickhouse_user: str = "upm"
+    clickhouse_password: str | None = None
+    clickhouse_database: str = "upm"
+    clickhouse_secure: bool = False
 
     # Voice (Phase B) — local, OpenAI-compatible STT/TTS (e.g. `speaches`: faster-whisper +
     # Piper, fully offline). Empty => the frontend falls back to the browser Web Speech API.

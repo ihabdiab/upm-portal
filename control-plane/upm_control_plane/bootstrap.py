@@ -13,9 +13,10 @@ from upm_control_plane.base import Base, get_engine
 from upm_control_plane.models import Capability, Role, RoleCapability
 
 # Capability -> set of roles that hold it (ADR-008, §11.1).
+# ai:mcp gates the assistant's external MCP tools (namespaced mcp_<server>_<tool>).
 ROLE_CAPS: dict[str, set[str]] = {
-    "Admin": {"user:manage", "job:author", "dashboard:author", "project:view"},
-    "Builder": {"job:author", "dashboard:author", "project:view"},
+    "Admin": {"user:manage", "job:author", "dashboard:author", "project:view", "ai:mcp"},
+    "Builder": {"job:author", "dashboard:author", "project:view", "ai:mcp"},
     "Viewer": {"project:view"},
 }
 

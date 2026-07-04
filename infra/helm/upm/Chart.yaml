@@ -1,0 +1,8 @@
+apiVersion: v2
+name: upm
+description: >
+  UPM Platform — telecom unified performance management. Backend (FastAPI), Celery worker +
+  scheduler, frontend (nginx), with in-chart Postgres/Redis/ClickHouse or external endpoints.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

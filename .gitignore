@@ -47,3 +47,9 @@ egypt base map/
 
 # Stray root npm lockfile (the real one is apps/frontend/package-lock.json)
 /package-lock.json
+
+# Graphify knowledge-graph output (generated artifact, not source)
+graphify-out/
+
+# Vendored Obsidian Agent Skills pack (reference material, not app source)
+obsidian-skills-main/

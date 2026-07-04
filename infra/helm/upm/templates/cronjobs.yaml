@@ -1,0 +1,86 @@
+{{- if .Values.cronjobs.maintenance.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "upm.fullname" . }}-maintenance
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cronjobs.maintenance.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: maintain
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["upm", "maintain"]
+              {{- include "upm.envFrom" . | nindent 14 }}
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            {{- include "upm.dataVolume" . | nindent 12 }}
+{{- end }}
+{{- if .Values.cronjobs.backup.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "upm.fullname" . }}-backup
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cronjobs.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["upm", "backup", "--keep", {{ .Values.cronjobs.backup.keep | quote }}]
+              {{- include "upm.envFrom" . | nindent 14 }}
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            {{- include "upm.dataVolume" . | nindent 12 }}
+{{- end }}
+{{- if and .Values.cronjobs.pgBackup.enabled .Values.postgresql.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "upm.fullname" . }}-pg-backup
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cronjobs.pgBackup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-dump
+              image: {{ .Values.postgresql.image }}
+              command:
+                - sh
+                - -c
+                - >
+                  pg_dump "postgresql://{{ .Values.postgresql.username }}:$PGPASSWORD@{{ include "upm.fullname" . }}-postgres:5432/{{ .Values.postgresql.database }}"
+                  -Fc -f "/data/backups/control-$(date +%Y%m%d-%H%M%S).dump"
+              env:
+                - name: PGPASSWORD
+                  value: {{ .Values.secrets.postgresPassword | quote }}
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            {{- include "upm.dataVolume" . | nindent 12 }}
+{{- end }}

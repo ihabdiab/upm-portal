@@ -23,8 +23,11 @@ from upm_backend.ai.tools import ToolContext
 from upm_backend.config import Settings, get_settings
 from upm_backend.db import get_session
 from upm_backend.deps import UserContext, get_services, get_user_context
+from upm_backend.ratelimit import rate_limited
 
 router = APIRouter(tags=["ai"], prefix="/ai")
+
+_ai_rate_limited = rate_limited("ai", lambda s: s.rate_limit_ai_per_min)
 
 
 class ChatRequest(BaseModel):
@@ -61,9 +64,12 @@ def ai_status(settings: Settings = Depends(get_settings)) -> dict:
 
 
 @router.post("/sql/validate")
-def validate_sql(body: dict, _: UserContext = Depends(get_user_context)) -> dict:
+def validate_sql(
+    body: dict, _: UserContext = Depends(get_user_context), services=Depends(get_services),
+) -> dict:
     try:
-        assert_select_only(body.get("sql", ""), dialect="duckdb", require_bounded=True)
+        assert_select_only(body.get("sql", ""), dialect=services.gateway.dialect,
+                           require_bounded=True)
     except SqlValidationError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
     return {"ok": True}
@@ -202,6 +208,7 @@ def chat(
     session: Session = Depends(get_session),
     services=Depends(get_services),
     settings: Settings = Depends(get_settings),
+    _rl: None = Depends(_ai_rate_limited),
 ) -> dict:
     if settings.llm_provider == "none":
         raise HTTPException(
@@ -262,6 +269,7 @@ def chat_stream(
     ctx: UserContext = Depends(get_user_context),
     services=Depends(get_services),
     settings: Settings = Depends(get_settings),
+    _rl: None = Depends(_ai_rate_limited),
 ) -> StreamingResponse:
     """Token-by-token SSE. Streams the final answer live; tool turns run server-side. Persists
     the turn when done (in its own session, since streaming outlives the request scope)."""

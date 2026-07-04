@@ -11,6 +11,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
+from upm_sql_tools.dialects import approx_distinct, describe_query, try_cast_double
 from upm_sql_tools.identifiers import IdentifierError, quote_ident
 from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
@@ -28,9 +29,9 @@ def _is_numeric(duck_type: str) -> bool:
     return any(k in duck_type.upper() for k in _NUMERIC)
 
 
-def _validate(sql: str) -> None:
+def _validate(sql: str, dialect: str = "duckdb") -> None:
     try:
-        assert_select_only(sql, dialect="duckdb")
+        assert_select_only(sql, dialect=dialect)
     except SqlValidationError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
 
@@ -52,24 +53,26 @@ def profile(
     _: UserContext = Depends(require_cap("job:author")),
     services=Depends(get_services),
 ) -> dict:
-    _validate(body.sql)
     gw = services.gateway
+    _validate(body.sql, gw.dialect)
     try:
-        _, desc = gw.execute_read(f"DESCRIBE ({body.sql})", [])
+        _, desc = gw.execute_read(describe_query(body.sql, gw.dialect), [])
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"query error: {e}")
 
-    cols = [(d["column_name"], str(d["column_type"])) for d in desc]
+    # DuckDB DESCRIBE yields column_name/column_type; ClickHouse yields name/type.
+    cols = [(d.get("column_name") or d.get("name"),
+             str(d.get("column_type") or d.get("type"))) for d in desc]
     try:
         parts = ['count(*) AS "__n"']
         for name, t in cols:
             q = quote_ident(name)
             parts.append(f'count({q}) AS "nn::{name}"')
-            parts.append(f'approx_count_distinct({q}) AS "dc::{name}"')
+            parts.append(f'{approx_distinct(q, gw.dialect)} AS "dc::{name}"')
             if _is_numeric(t):
                 parts.append(f'min({q}) AS "mn::{name}"')
                 parts.append(f'max({q}) AS "mx::{name}"')
-                parts.append(f'avg(TRY_CAST({q} AS DOUBLE)) AS "av::{name}"')
+                parts.append(f'avg({try_cast_double(q, gw.dialect)}) AS "av::{name}"')
     except IdentifierError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"invalid column: {e}")
 
@@ -99,18 +102,18 @@ def column(
     _: UserContext = Depends(require_cap("job:author")),
     services=Depends(get_services),
 ) -> dict:
-    _validate(body.sql)
     gw = services.gateway
+    _validate(body.sql, gw.dialect)
     try:
         q = quote_ident(body.column)
     except IdentifierError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"invalid column: {e}")
 
+    cast = try_cast_double(q, gw.dialect)
     try:
         if body.numeric:
             _, mm = gw.execute_read(
-                f"SELECT min(TRY_CAST({q} AS DOUBLE)) lo, max(TRY_CAST({q} AS DOUBLE)) hi "
-                f"FROM ({body.sql})", []
+                f"SELECT min({cast}) lo, max({cast}) hi FROM ({body.sql})", []
             )
             lo, hi = (mm[0]["lo"], mm[0]["hi"]) if mm else (None, None)
             if lo is None or hi is None or hi == lo:
@@ -118,7 +121,7 @@ def column(
             bins = body.bins
             width = (hi - lo) / bins
             _, rows = gw.execute_read(
-                f"SELECT least(floor((TRY_CAST({q} AS DOUBLE) - {lo}) / {width}), {bins - 1}) AS b, "
+                f"SELECT least(floor(({cast} - {lo}) / {width}), {bins - 1}) AS b, "
                 f"count(*) AS c FROM ({body.sql}) WHERE {q} IS NOT NULL GROUP BY b ORDER BY b", []
             )
             out = [{"x": round(lo + int(r["b"]) * width, 4), "count": int(r["c"])} for r in rows]

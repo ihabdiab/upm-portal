@@ -93,8 +93,21 @@ export default function Layout({ children }: { children: ReactNode }) {
             UPM Platform
           </Typography>
 
-          {/* Desktop nav */}
-          <Box sx={{ display: { xs: "none", md: "flex" }, gap: 0.5 }}>
+          {/* Desktop nav — grows to fill the bar and scrolls horizontally when the items can't
+              all fit (narrow windows / OS display scaling). Without this the last items
+              (Assistant, Health) overflow under the avatar and become unclickable. */}
+          <Box
+            sx={{
+              display: { xs: "none", md: "flex" },
+              alignItems: "center",
+              gap: 0.5,
+              flexGrow: 1,
+              minWidth: 0,
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+            }}
+          >
             {nav.map((n) => {
               const active = loc.pathname.startsWith(n.to);
               return (
@@ -106,6 +119,8 @@ export default function Layout({ children }: { children: ReactNode }) {
                   color={active ? "primary" : "inherit"}
                   sx={{
                     px: 1.5,
+                    flexShrink: 0,
+                    whiteSpace: "nowrap",
                     fontWeight: active ? 700 : 500,
                     bgcolor: active ? "action.selected" : "transparent",
                   }}
@@ -116,7 +131,8 @@ export default function Layout({ children }: { children: ReactNode }) {
             })}
           </Box>
 
-          <Box sx={{ flexGrow: 1 }} />
+          {/* On mobile the desktop nav is hidden, so this pushes the avatar to the right. */}
+          <Box sx={{ flexGrow: 1, display: { xs: "block", md: "none" } }} />
 
           <Tooltip title={me?.user.email ?? ""}>
             <IconButton onClick={(e) => setUserMenu(e.currentTarget)} size="small">

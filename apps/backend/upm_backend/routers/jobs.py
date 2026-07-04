@@ -178,6 +178,7 @@ def validate_job(
     body: JobDefinition,
     _: UserContext = Depends(require_cap("job:author")),
     settings: Settings = Depends(get_settings),
+    services=Depends(get_services),
 ) -> dict:
     """Dry-run validation, per source kind. RDBMS sources render + validate the extraction
     SQL (and would EXPLAIN PLAN against a live Oracle); CSV/connection confirm the spec."""
@@ -213,7 +214,7 @@ def validate_job(
         from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
         try:
-            assert_select_only(body.source.duckdb_sql or "", dialect="duckdb")
+            assert_select_only(body.source.duckdb_sql or "", dialect=services.gateway.dialect)
         except SqlValidationError as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"validation failed: {e}")
         return {"ok": True, "rendered_sql": body.source.duckdb_sql, "columns": [],
@@ -235,7 +236,7 @@ def preview_job(
         from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
         try:
-            assert_select_only(body.source.duckdb_sql or "", dialect="duckdb")
+            assert_select_only(body.source.duckdb_sql or "", dialect=services.gateway.dialect)
             _cols, rows = services.gateway.execute_read(
                 f"SELECT * FROM ({body.source.duckdb_sql}) LIMIT 20", []
             )

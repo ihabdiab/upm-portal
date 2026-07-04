@@ -14,6 +14,7 @@ import statistics
 from datetime import UTC, datetime, timedelta
 
 from upm_control_plane.models import JobConfig, JobRun, TableRegistry
+from upm_sql_tools.dialects import approx_distinct, try_cast_double
 from upm_sql_tools.identifiers import quote_ident, validate_ident
 
 from upm_backend.config import Settings
@@ -71,7 +72,8 @@ def detect_anomalies(
     if agg not in ("sum", "avg", "max", "min", "count"):
         agg = "sum"
     qt, qm, qd = quote_ident(table), quote_ident(metric), quote_ident(dimension)
-    val_expr = "count(*)" if agg == "count" else f"{agg}(TRY_CAST({qm} AS DOUBLE))"
+    dialect = getattr(gateway, "dialect", "duckdb")
+    val_expr = "count(*)" if agg == "count" else f"{agg}({try_cast_double(qm, dialect)})"
     sql = (
         f"SELECT {qd} AS key, {val_expr} AS value "
         f"FROM {qt} WHERE {qd} IS NOT NULL GROUP BY 1 HAVING value IS NOT NULL"
@@ -119,10 +121,11 @@ def _pick_dimension(gateway, table: str, cols: list[tuple[str, str]]) -> str | N
     by_name = sorted(text, key=lambda n: next(
         (i for i, h in enumerate(_DIM_HINTS) if h in n.upper()), len(_DIM_HINTS)))
     qt = quote_ident(table)
+    dialect = getattr(gateway, "dialect", "duckdb")
     for n in by_name:
         try:
             _, r = gateway.execute_read(
-                f"SELECT approx_count_distinct({quote_ident(n)}) AS d FROM {qt}", [])
+                f"SELECT {approx_distinct(quote_ident(n), dialect)} AS d FROM {qt}", [])
             d = int(r[0]["d"]) if r else 0
         except Exception:  # noqa: BLE001
             continue

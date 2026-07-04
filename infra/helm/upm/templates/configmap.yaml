@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "upm.fullname" . }}-config
+  labels: {{- include "upm.labels" . | nindent 4 }}
+data:
+  UPM_REDIS_URL: {{ include "upm.redisUrl" . | quote }}
+  UPM_DUCKDB_PATH: /data/duckdb/analytics.duckdb
+  UPM_LANDING_DIR: /data/landing
+  UPM_EXPORT_DIR: /data/exports
+  UPM_UPLOAD_DIR: /data/uploads
+  UPM_BACKUP_DIR: /data/backups
+  UPM_LANDING_RETENTION_DAYS: {{ .Values.config.landingRetentionDays | quote }}
+  UPM_SOURCE_TYPE: {{ .Values.config.sourceType | quote }}
+  UPM_ALLOWED_SOURCE_SCHEMAS: {{ .Values.config.allowedSourceSchemas | quote }}
+  UPM_STALE_K: {{ .Values.config.staleK | quote }}
+  UPM_CORS_ORIGINS: {{ .Values.config.corsOrigins | quote }}
+  UPM_LLM_PROVIDER: {{ .Values.config.llmProvider | quote }}
+  UPM_LLM_MODEL: {{ .Values.config.llmModel | quote }}
+  UPM_LLM_BASE_URL: {{ .Values.config.llmBaseUrl | quote }}
+  UPM_ANALYTICS_ENGINE: {{ .Values.analyticsEngine | quote }}
+  UPM_CLICKHOUSE_HOST: {{ include "upm.clickhouseHost" . | quote }}
+  UPM_CLICKHOUSE_PORT: {{ ternary "8123" (toString .Values.clickhouse.externalPort) .Values.clickhouse.enabled | quote }}
+  UPM_CLICKHOUSE_USER: {{ .Values.clickhouse.username | quote }}
+  UPM_CLICKHOUSE_DATABASE: {{ .Values.clickhouse.database | quote }}
+  UPM_CLICKHOUSE_SECURE: {{ ternary "1" "0" .Values.clickhouse.secure | quote }}
+  UPM_MCP_ENABLED: {{ ternary "1" "0" .Values.config.mcpEnabled | quote }}
+  UPM_KEPLER_URL: {{ .Values.config.keplerUrl | quote }}
+  UPM_BASEMAP_STYLE_URL: {{ .Values.config.basemapStyleUrl | quote }}
+  {{- range $k, $v := .Values.config.extraEnv }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

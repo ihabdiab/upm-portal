@@ -31,9 +31,10 @@ class SqlBody(BaseModel):
 def validate_sql(
     body: SqlBody,
     _: UserContext = Depends(require_cap("job:author")),
+    services=Depends(get_services),
 ) -> dict:
     try:
-        assert_select_only(body.sql, dialect="duckdb")
+        assert_select_only(body.sql, dialect=services.gateway.dialect)
     except SqlValidationError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
     return {"ok": True}
@@ -47,7 +48,7 @@ def preview_sql(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     try:
-        assert_select_only(body.sql, dialect="duckdb")
+        assert_select_only(body.sql, dialect=services.gateway.dialect)
     except SqlValidationError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
     cap = min(body.limit or PREVIEW_CAP, settings.explore_preview_max_rows)

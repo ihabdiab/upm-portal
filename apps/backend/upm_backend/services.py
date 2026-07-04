@@ -11,6 +11,7 @@ from typing import Any
 
 from upm_dataplane import get_gateway
 
+from upm_backend.ai.mcp import McpToolManager, build_manager
 from upm_backend.cache import InMemoryCache, QueryCache, RedisCache
 from upm_backend.config import Settings
 from upm_backend.jobrunner import CeleryJobRunner, InlineJobRunner, JobRunner
@@ -25,10 +26,12 @@ class AppServices:
     job_runner: JobRunner
     redis: Any | None = None
     consumer: LoadConsumer | None = None
+    mcp: McpToolManager | None = None
 
 
 def build_services(settings: Settings) -> AppServices:
     gateway = get_gateway()
+    mcp = build_manager(settings)
 
     if settings.dev_mode:
         return AppServices(
@@ -36,6 +39,7 @@ def build_services(settings: Settings) -> AppServices:
             gateway=gateway,
             cache=InMemoryCache(),
             job_runner=InlineJobRunner(gateway),
+            mcp=mcp,
         )
 
     import redis as redislib
@@ -49,4 +53,5 @@ def build_services(settings: Settings) -> AppServices:
         job_runner=CeleryJobRunner(settings.redis_url),
         redis=client,
         consumer=consumer,
+        mcp=mcp,
     )

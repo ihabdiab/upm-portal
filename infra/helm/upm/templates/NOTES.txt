@@ -1,0 +1,26 @@
+UPM Platform deployed as release {{ .Release.Name }}.
+
+Engine: {{ .Values.analyticsEngine }}
+{{- if eq .Values.analyticsEngine "duckdb" }}
+  * DuckDB mode: the backend is pinned to ONE replica with strategy Recreate — the analytics
+    file has a single-writer lock. Scale by switching to analyticsEngine=clickhouse.
+{{- else }}
+  * ClickHouse mode: backend replicas={{ .Values.backend.replicas }}
+    {{- if .Values.autoscaling.enabled }} (HPA {{ .Values.autoscaling.minReplicas }}-{{ .Values.autoscaling.maxReplicas }}){{ end }}.
+  * Rate limits (UPM_RATE_LIMIT_*) are per pod: the effective per-user limit is
+    limit x replicas.
+{{- end }}
+
+Storage:
+  * The data volume ({{ .Values.dataVolume.accessMode }}) is shared by backend + worker.
+    On multi-node clusters this MUST be ReadWriteMany (NFS/Longhorn/CephFS); with
+    ReadWriteOnce the chart co-schedules the pods onto one node as a best effort.
+
+Assistant:
+  * LLM provider: {{ .Values.config.llmProvider }}
+  * MCP tools: {{ ternary "enabled (mcp-clickhouse, run_query denied by default)" "disabled" .Values.config.mcpEnabled }}
+
+Get started:
+  kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  kubectl port-forward svc/{{ include "upm.fullname" . }}-backend 8000:8000
+  curl http://localhost:8000/api/health

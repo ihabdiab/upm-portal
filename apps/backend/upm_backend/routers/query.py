@@ -19,6 +19,7 @@ from upm_backend.config import Settings, get_settings
 from upm_backend.db import get_session
 from upm_backend.deps import UserContext, get_services, get_user_context
 from upm_backend.freshness import is_stale, schedule_interval_seconds
+from upm_backend.ratelimit import rate_limited
 
 router = APIRouter(tags=["query"])
 
@@ -30,6 +31,7 @@ def run_query(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
     services=Depends(get_services),
+    _rl: None = Depends(rate_limited("query", lambda s: s.rate_limit_query_per_min)),
 ) -> QueryResponse:
     reg = session.get(TableRegistry, body.table)
     if reg is None or not reg.is_visible:
@@ -55,11 +57,11 @@ def run_query(
         return resp
 
     try:
-        sql, params = build_read_select(body)
+        sql, params = build_read_select(body, dialect=services.gateway.dialect)
         _, rows = services.gateway.execute_read(sql, params)
         total = None
         if body.page == 1 and not body.aggregations:
-            count_sql, count_params = build_count_select(body)
+            count_sql, count_params = build_count_select(body, dialect=services.gateway.dialect)
             _, count_rows = services.gateway.execute_read(count_sql, count_params)
             total = int(count_rows[0]["n"]) if count_rows else 0
     except IdentifierError as e:

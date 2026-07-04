@@ -51,3 +51,6 @@ ignore = [
 addopts = "-q"
 testpaths = ["packages", "apps", "control-plane"]
 asyncio_mode = "auto"
+markers = [
+    "clickhouse: integration tests against a live ClickHouse (set UPM_TEST_CLICKHOUSE_HOST)",
+]

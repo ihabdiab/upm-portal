@@ -14,20 +14,15 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
-from upm_control_plane import session_scope
-from upm_control_plane.models import TableRegistry
 from upm_shared.catalog import ColumnInfo
 from upm_shared.enums import LoadMode
 from upm_shared.loadcmd import LoadCommand, LoadResult
 from upm_sql_tools.identifiers import quote_ident, validate_ident
 
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from upm_dataplane.base import RegistryMixin
 
 
 def _pq(path: str) -> str:
@@ -36,7 +31,9 @@ def _pq(path: str) -> str:
     return f"read_parquet('{norm}')"
 
 
-class DuckDBGateway:
+class DuckDBGateway(RegistryMixin):
+    dialect = "duckdb"
+
     def __init__(self, db_path: str, *, load_spatial: bool = False) -> None:
         self.db_path = db_path
         self._load_spatial = load_spatial
@@ -100,6 +97,19 @@ class DuckDBGateway:
             return int(
                 self._connection().execute(f"SELECT count(*) FROM {quote_ident(table)}").fetchone()[0]
             )
+
+    def profile_table(self, table: str, *, sample: int = 5) -> dict:
+        """Per-column profile via DuckDB's built-in SUMMARIZE (min/max/approx_unique/avg/
+        null_percentage/quartiles) plus a few sample rows. Read-only; used to explain a table."""
+        validate_ident(table)
+        if not self.table_exists(table):
+            return {"columns": [], "sample_rows": []}
+        with self._lock:
+            cur = self._connection().cursor()
+            cur.execute(f"SUMMARIZE {quote_ident(table)}")
+            cols = [d[0] for d in cur.description]
+            stats = [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
+        return {"columns": stats, "sample_rows": self.sample_rows(table, sample)}
 
     # ----- writes (serialized; the only RW path) --------------------------
     def _source_expr(self, cmd: LoadCommand) -> str:
@@ -207,57 +217,37 @@ class DuckDBGateway:
             ).fetchall()]
         return {"src": str(src_dir), "tables": tables, "table_count": len(tables)}
 
-    # ----- registry (freshness, §10) --------------------------------------
-    def _registry_row(self, session, table: str) -> TableRegistry:
-        row = session.get(TableRegistry, table)
-        if row is None:
-            row = TableRegistry(table_name=table, table_version=0, row_count=0)
-            session.add(row)
-            session.flush()
-        return row
-
-    def _mark_load_started(self, table: str) -> None:
-        with session_scope() as session:
-            row = self._registry_row(session, table)
-            row.last_load_started_at = _utcnow()
-            row.last_load_status = "running"
-
-    def _mark_load_failed(self, table: str) -> None:
-        with session_scope() as session:
-            row = self._registry_row(session, table)
-            row.last_load_status = "failed"
-
-    def _mark_load_succeeded(self, cmd: LoadCommand, new_count: int) -> int:
-        schema = {c.name: c.type for c in self.table_columns(cmd.table)}
-        with session_scope() as session:
-            row = self._registry_row(session, cmd.table)
-            row.source_job_id = cmd.job_config_id
-            row.schema_json = schema
-            row.row_count = new_count
-            row.table_version = (row.table_version or 0) + 1
-            row.last_load_succeeded_at = _utcnow()
-            row.last_load_status = "success"
-            if cmd.watermark_value is not None:
-                row.last_watermark_value = cmd.watermark_value
-            row.is_visible = True
-            version = row.table_version
-        return version
-
-
 # ----- process-wide singleton -------------------------------------------------
-_GATEWAY: DuckDBGateway | None = None
+_GATEWAY = None
 _GATEWAY_LOCK = threading.Lock()
 
 
-def get_gateway() -> DuckDBGateway:
-    """Return the process-wide Gateway (shared by request handlers + load consumer)."""
+def _build_gateway():
+    engine = os.environ.get("UPM_ANALYTICS_ENGINE", "duckdb").lower()
+    if engine == "clickhouse":
+        from upm_dataplane.clickhouse import ClickHouseGateway
+
+        return ClickHouseGateway(
+            host=os.environ.get("UPM_CLICKHOUSE_HOST", "clickhouse"),
+            port=int(os.environ.get("UPM_CLICKHOUSE_PORT", "8123")),
+            username=os.environ.get("UPM_CLICKHOUSE_USER", "upm"),
+            password=os.environ.get("UPM_CLICKHOUSE_PASSWORD", ""),
+            database=os.environ.get("UPM_CLICKHOUSE_DATABASE", "upm"),
+            secure=os.environ.get("UPM_CLICKHOUSE_SECURE", "0") in ("1", "true", "True"),
+        )
+    path = os.environ.get("UPM_DUCKDB_PATH", "./data/duckdb/analytics.duckdb")
+    spatial = os.environ.get("UPM_DUCKDB_LOAD_SPATIAL", "0") in ("1", "true", "True")
+    return DuckDBGateway(path, load_spatial=spatial)
+
+
+def get_gateway():
+    """Return the process-wide Gateway (shared by request handlers + load consumer).
+    Engine selection: UPM_ANALYTICS_ENGINE=duckdb (default) | clickhouse."""
     global _GATEWAY
     if _GATEWAY is None:
         with _GATEWAY_LOCK:
             if _GATEWAY is None:
-                path = os.environ.get("UPM_DUCKDB_PATH", "./data/duckdb/analytics.duckdb")
-                spatial = os.environ.get("UPM_DUCKDB_LOAD_SPATIAL", "0") in ("1", "true", "True")
-                _GATEWAY = DuckDBGateway(path, load_spatial=spatial)
+                _GATEWAY = _build_gateway()
     return _GATEWAY
 
 

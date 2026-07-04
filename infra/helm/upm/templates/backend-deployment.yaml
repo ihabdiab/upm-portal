@@ -1,0 +1,93 @@
+{{- $duckdb := eq .Values.analyticsEngine "duckdb" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "upm.fullname" . }}-backend
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  {{- if $duckdb }}
+  # DuckDB single-writer: exactly one replica; Recreate so a rolling update never has two
+  # pods contending for the file lock.
+  replicas: 1
+  strategy:
+    type: Recreate
+  {{- else }}
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.backend.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        {{- include "upm.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /api/metrics
+        prometheus.io/port: "8000"
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- if and $duckdb (eq .Values.dataVolume.accessMode "ReadWriteOnce") }}
+      # RWO data volume: co-schedule with the worker so both mount the same node's PV.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: {{ .Release.Name }}
+                    app.kubernetes.io/component: worker
+      {{- end }}
+      containers:
+        - name: backend
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["uvicorn", "upm_backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - containerPort: 8000
+          {{- include "upm.envFrom" . | nindent 10 }}
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if $duckdb }}
+            - name: duckdb
+              mountPath: /data/duckdb
+            {{- end }}
+      volumes:
+        {{- include "upm.dataVolume" . | nindent 8 }}
+        {{- if $duckdb }}
+        - name: duckdb
+          persistentVolumeClaim:
+            claimName: {{ include "upm.fullname" . }}-duckdb
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "upm.fullname" . }}-backend
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

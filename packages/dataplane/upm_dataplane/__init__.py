@@ -1,11 +1,15 @@
-"""upm-dataplane — the DuckDB Gateway.
+"""upm-dataplane — the analytics Gateway (dual engine).
 
-The ONE process-local owner of the DuckDB file. Serializes writes (staging -> atomic
-swap), fans out read-only queries, and keeps `table_registry` (freshness) in lockstep.
-In the MVP this runs in-process inside the backend; the interface is unchanged when it is
-later lifted into a standalone single-instance service (ADR-002).
+DuckDB (dev/local): the ONE process-local owner of the analytics file. Serializes writes
+(staging -> atomic swap), fans out read-only queries, and keeps `table_registry`
+(freshness) in lockstep (ADR-002).
+
+ClickHouse (prod): same `AnalyticsGateway` surface against a clickhouse-server; concurrent
+writers are fine, so the backend can scale horizontally. Select with
+UPM_ANALYTICS_ENGINE=clickhouse.
 """
 
+from upm_dataplane.base import AnalyticsGateway
 from upm_dataplane.gateway import DuckDBGateway, get_gateway, reset_gateway
 
-__all__ = ["DuckDBGateway", "get_gateway", "reset_gateway"]
+__all__ = ["AnalyticsGateway", "DuckDBGateway", "get_gateway", "reset_gateway"]

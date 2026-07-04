@@ -34,6 +34,20 @@ TOOL_DEFS: list[dict] = [
         },
     },
     {
+        "name": "profile_table",
+        "description": "Explain what is IN a table: returns its row count, freshness, and "
+                       "PER-COLUMN statistics (type, distinct/unique count, null %, min, max, "
+                       "average) plus a few sample rows — all in one call. Use this whenever the "
+                       "user asks what a table contains, what a column means, or to summarize, "
+                       "describe, or explain a dataset. Prefer this over describe_table for "
+                       "'tell me about <table>' questions.",
+        "parameters": {
+            "type": "object",
+            "properties": {"table": {"type": "string"}},
+            "required": ["table"],
+        },
+    },
+    {
         "name": "run_readonly_sql",
         "description": "Run a single read-only DuckDB SELECT over the available tables and return rows.",
         "parameters": {
@@ -165,6 +179,12 @@ def _visible_tables(session: Session) -> list[TableRegistry]:
 def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
     """Execute a tool; return a compact string for the model. Side data goes to tc.actions."""
     try:
+        if name.startswith("mcp_") and tc.services.mcp is not None:
+            out = tc.services.mcp.call(name, args)
+            tc.actions.append({"kind": "mcp", "tool": name, "content": out[:4000]})
+            cap = tc.settings.llm_tool_result_max_chars
+            return out if len(out) <= cap else out[:cap] + "…[truncated]"
+
         if name == "list_tables":
             rows = [{"table": r.table_name, "rows": r.row_count,
                      "fresh_at": str(r.last_load_succeeded_at)} for r in _visible_tables(tc.session)]
@@ -177,10 +197,34 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             cols = tc.services.gateway.table_columns(table)
             return json.dumps([{"name": c.name, "type": c.type} for c in cols])
 
+        if name == "profile_table":
+            table = args.get("table", "")
+            reg = tc.session.get(TableRegistry, table)
+            if reg is None:
+                return f"error: unknown table {table!r}"
+            prof = tc.services.gateway.profile_table(table)
+            cols = [
+                {"name": s.get("column_name"), "type": s.get("column_type"),
+                 "distinct": s.get("approx_unique"), "null_pct": s.get("null_percentage"),
+                 "min": s.get("min"), "max": s.get("max"), "avg": s.get("avg")}
+                for s in prof["columns"]
+            ]
+            meta = {
+                "table": reg.table_name, "row_count": reg.row_count, "columns": len(cols),
+                "fresh_at": str(reg.last_load_succeeded_at), "status": reg.last_load_status,
+                "version": reg.table_version,
+            }
+            result = jsonable_encoder({
+                "meta": meta, "columns": cols, "sample_rows": prof["sample_rows"][:5],
+            })
+            tc.actions.append({"kind": "table_profile", "result": result})
+            # Keep the model payload compact: full column stats, only a couple of sample rows.
+            return json.dumps({**result, "sample_rows": result["sample_rows"][:2]})
+
         if name == "run_readonly_sql":
             sql = args.get("sql", "")
             try:
-                assert_select_only(sql, dialect="duckdb")
+                assert_select_only(sql, dialect=tc.services.gateway.dialect)
             except SqlValidationError as e:
                 return f"error: {e}"
             cap = tc.settings.llm_sql_row_cap
@@ -191,7 +235,10 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             rows = jsonable_encoder(rows)
             tc.actions.append({"kind": "sql", "sql": sql, "columns": cols, "rows": rows[:200]})
             preview = rows[:30]
-            return json.dumps({"columns": cols, "row_count": len(rows), "rows": preview})
+            return json.dumps({
+                "columns": cols, "row_count": len(rows), "rows_shown": len(preview),
+                "truncated": len(preview) < len(rows), "rows": preview,
+            })
 
         if name == "detect_anomalies":
             from upm_backend.insights import detect_anomalies
@@ -270,7 +317,7 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
                 return "error: you lack the job:author capability"
             from upm_backend.realdata import create_duckdb_query_job
             try:
-                assert_select_only(args["sql"], dialect="duckdb")
+                assert_select_only(args["sql"], dialect=tc.services.gateway.dialect)
             except SqlValidationError as e:
                 return f"error: {e}"
             target = args["target_table"]

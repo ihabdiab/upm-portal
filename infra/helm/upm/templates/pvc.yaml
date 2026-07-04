@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "upm.fullname" . }}-data
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.dataVolume.accessMode | quote }}]
+  {{- with .Values.dataVolume.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.dataVolume.size }}
+{{- if eq .Values.analyticsEngine "duckdb" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "upm.fullname" . }}-duckdb
+  labels: {{- include "upm.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.duckdbVolume.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.duckdbVolume.size }}
+{{- end }}

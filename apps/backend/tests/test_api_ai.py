@@ -82,6 +82,25 @@ def test_agent_runs_readonly_sql(client):
     assert sql_actions and sql_actions[0]["rows"][0]["n"] == 3
 
 
+def test_agent_profiles_table(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    _load(client, h)
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="p1", name="profile_table", args={"table": "t"})]),
+        LLMResult(text="t has 3 rows over region and traffic."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "what's in table t?"})
+    assert r.status_code == 200, r.text
+    profiles = [a for a in r.json()["actions"] if a["kind"] == "table_profile"]
+    assert profiles, r.json()["actions"]
+    result = profiles[0]["result"]
+    assert result["meta"]["table"] == "t" and result["meta"]["row_count"] == 3
+    names = {c["name"] for c in result["columns"]}
+    assert {"region", "traffic"} <= names
+
+
 def test_agent_can_create_dashboard(client):
     from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
 

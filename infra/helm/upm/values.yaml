@@ -1,0 +1,134 @@
+# UPM Platform Helm values. Right-sized for single-node k3s; every heavier option is a
+# toggle. In-chart Postgres/Redis/ClickHouse use official images (no external chart-repo
+# dependency — air-gapped friendly); flip *.enabled=false and set external* for managed
+# services.
+
+image:
+  repository: upm-backend        # built from infra/compose/Dockerfile.backend
+  tag: latest
+  pullPolicy: IfNotPresent
+
+frontendImage:
+  repository: upm-frontend      # built from apps/frontend/Dockerfile
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# duckdb: single backend replica, Recreate strategy (file lock).
+# clickhouse: backend scales horizontally (RollingUpdate), clickhouse.enabled should be true.
+analyticsEngine: duckdb
+
+backend:
+  replicas: 2                    # honored only when analyticsEngine=clickhouse
+  resources: {}
+
+worker:
+  replicas: 1
+  concurrency: 4
+  resources: {}
+
+scheduler:
+  resources: {}
+
+frontend:
+  replicas: 1
+  resources: {}
+
+config:
+  sourceType: synthetic          # synthetic | oracle
+  allowedSourceSchemas: SON
+  landingRetentionDays: 14
+  staleK: "2.0"
+  corsOrigins: "*"
+  llmProvider: none              # none | anthropic | openai
+  llmModel: claude-sonnet-4-6
+  llmBaseUrl: ""
+  mcpEnabled: false
+  keplerUrl: ""
+  basemapStyleUrl: ""
+  extraEnv: {}                   # extra UPM_* vars merged into the ConfigMap
+
+secrets:
+  # Set existingSecret to manage credentials outside the chart; it must carry the same
+  # keys the chart-managed Secret renders (see templates/secret.yaml).
+  existingSecret: ""
+  jwtSecret: ""                  # REQUIRED: the backend refuses to boot on dev defaults
+  secretKey: ""                  # Fernet key for stored connection credentials
+  llmApiKey: ""
+  postgresPassword: "upm"
+  clickhousePassword: "upm"
+  mcpToken: ""                   # bearer token between backend and mcp-clickhouse
+
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  username: upm
+  database: upm
+  storage: 10Gi
+  storageClass: ""
+  externalUrl: ""                # postgresql+psycopg://user:pass@host:5432/db when enabled=false
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+  externalUrl: ""                # redis://host:6379/0 when enabled=false
+
+clickhouse:
+  enabled: false                 # pair with analyticsEngine=clickhouse
+  image: clickhouse/clickhouse-server:24.8
+  username: upm
+  database: upm
+  storage: 50Gi
+  storageClass: ""
+  externalHost: ""               # host of a managed ClickHouse when enabled=false
+  externalPort: 8123
+  secure: false
+
+mcpClickhouse:
+  enabled: false                 # read-only MCP server the assistant consumes
+  image: ""                      # build from infra/compose/Dockerfile.mcp-clickhouse
+  pullPolicy: IfNotPresent
+
+# Landing/uploads/exports/backups — shared by backend + worker.
+# Single-node: ReadWriteOnce + co-scheduling works. MULTI-NODE REQUIRES ReadWriteMany
+# (NFS, Longhorn, CephFS...) or the worker and backend will not share landing files.
+dataVolume:
+  size: 20Gi
+  accessMode: ReadWriteOnce
+  storageClass: ""
+
+duckdbVolume:                    # only rendered when analyticsEngine=duckdb
+  size: 10Gi
+  storageClass: ""
+
+ingress:
+  enabled: true
+  className: ""
+  host: ""                       # empty => match any host
+  tls: []
+  annotations: {}
+
+cronjobs:
+  maintenance:                   # landing prune + engine-aware compaction (upm maintain)
+    enabled: true
+    schedule: "0 3 * * *"
+  backup:                        # engine-aware portable backup (upm backup)
+    enabled: true
+    schedule: "30 3 * * *"
+    keep: 7
+  pgBackup:                      # pg_dump onto the data volume
+    enabled: true
+    schedule: "0 4 * * *"
+
+autoscaling:                     # backend HPA; only rendered in clickhouse mode
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+metrics:
+  # Default: prometheus.io/* scrape annotations on the backend pods.
+  serviceMonitor:
+    enabled: false               # requires prometheus-operator CRDs
+
+seed:
+  enabled: true                  # run `upm seed` in the migrate hook (demo users/data)

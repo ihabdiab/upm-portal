@@ -1,0 +1,8 @@
+# Official ClickHouse MCP server (read-only by default), served over streamable HTTP for
+# the UPM assistant. Config is env-driven — see docker-compose.dev.yml / the Helm chart.
+FROM python:3.12-slim
+
+RUN pip install --no-cache-dir "mcp-clickhouse>=0.7"
+
+EXPOSE 8000
+CMD ["mcp-clickhouse"]

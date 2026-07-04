@@ -20,6 +20,7 @@ interface Action {
   kind: string;
   sql?: string; columns?: string[]; rows?: any[];
   widget?: any; dashboard_id?: number; job_id?: number; table?: string; content?: string;
+  tool?: string;
   result?: any;
 }
 interface Msg { role: "user" | "assistant"; content: string; actions?: Action[] }
@@ -322,6 +323,39 @@ function ActionCard({ a, nav }: { a: Action; nav: (p: string) => void }) {
       </Box>
     );
   }
+  if (a.kind === "table_profile" && a.result) {
+    const m = a.result.meta || {};
+    const cols = a.result.columns || [];
+    return (
+      <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>
+          {m.table} · {Number(m.row_count ?? 0).toLocaleString()} rows · {m.columns} columns
+          {m.fresh_at && m.fresh_at !== "None" ? ` · as of ${String(m.fresh_at).slice(0, 16)}` : ""}
+        </Typography>
+        <Box sx={{ maxHeight: 240, overflow: "auto", mt: 0.5 }}>
+          <Table size="small" stickyHeader>
+            <TableHead><TableRow>
+              {["column", "type", "distinct", "null %", "min", "max"].map((h) => (
+                <TableCell key={h} sx={{ fontWeight: 700 }}>{h}</TableCell>
+              ))}
+            </TableRow></TableHead>
+            <TableBody>
+              {cols.slice(0, 60).map((c: any, i: number) => (
+                <TableRow key={i}>
+                  <TableCell>{c.name}</TableCell>
+                  <TableCell>{c.type}</TableCell>
+                  <TableCell>{c.distinct ?? ""}</TableCell>
+                  <TableCell>{c.null_pct != null ? `${c.null_pct}%` : ""}</TableCell>
+                  <TableCell>{String(c.min ?? "")}</TableCell>
+                  <TableCell>{String(c.max ?? "")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+      </Box>
+    );
+  }
   if (a.kind === "briefing" && a.result) {
     return (
       <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
@@ -331,6 +365,18 @@ function ActionCard({ a, nav }: { a: Action; nav: (p: string) => void }) {
             <Typography key={i} variant="caption">{l}</Typography>
           ))}
         </Stack>
+      </Box>
+    );
+  }
+  if (a.kind === "mcp" && a.content) {
+    return (
+      <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, px: 1, pt: 0.5, display: "block" }}>
+          {a.tool}
+        </Typography>
+        <Box component="pre" sx={{ m: 0, p: 1, fontSize: 11.5, maxHeight: 200, overflow: "auto", whiteSpace: "pre-wrap" }}>
+          {typeof a.content === "string" ? a.content : JSON.stringify(a.content, null, 2)}
+        </Box>
       </Box>
     );
   }

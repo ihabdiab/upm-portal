@@ -54,6 +54,13 @@ def _ensure_dev_schema() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = apply_runtime_env(get_settings())
+    if settings.jwt_secret_is_insecure:
+        if not settings.dev_mode:
+            raise RuntimeError(
+                "UPM_JWT_SECRET is a known dev default; refusing to start in prod mode. "
+                "Set a strong UPM_JWT_SECRET."
+            )
+        log.warning("UPM_JWT_SECRET is the dev default — fine locally, never in prod")
     if settings.database_url.startswith("sqlite"):
         _ensure_dev_schema()
 
@@ -61,11 +68,15 @@ async def lifespan(app: FastAPI):
     app.state.services = services
     if services.consumer is not None:
         services.consumer.start()
+    if services.mcp is not None:
+        services.mcp.start()  # warn-only when servers are down; agent keeps native tools
     log.info("backend ready (mode=%s, source=%s)", "dev" if settings.dev_mode else "prod",
              settings.source_type)
     try:
         yield
     finally:
+        if services.mcp is not None:
+            services.mcp.stop()
         if services.consumer is not None:
             services.consumer.stop()
         services.gateway.close()

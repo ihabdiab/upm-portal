@@ -20,6 +20,14 @@ def apply_runtime_env(settings: Settings | None = None) -> Settings:
     os.environ["UPM_DATABASE_URL"] = s.database_url
     os.environ["UPM_DUCKDB_PATH"] = s.duckdb_path
     os.environ["UPM_DUCKDB_LOAD_SPATIAL"] = "1" if s.duckdb_load_spatial else "0"
+    os.environ["UPM_ANALYTICS_ENGINE"] = s.analytics_engine
+    os.environ["UPM_CLICKHOUSE_HOST"] = s.clickhouse_host
+    os.environ["UPM_CLICKHOUSE_PORT"] = str(s.clickhouse_port)
+    os.environ["UPM_CLICKHOUSE_USER"] = s.clickhouse_user
+    os.environ["UPM_CLICKHOUSE_DATABASE"] = s.clickhouse_database
+    os.environ["UPM_CLICKHOUSE_SECURE"] = "1" if s.clickhouse_secure else "0"
+    if s.clickhouse_password:
+        os.environ["UPM_CLICKHOUSE_PASSWORD"] = s.clickhouse_password
     os.environ["UPM_LANDING_DIR"] = s.landing_dir
     os.environ["UPM_UPLOAD_DIR"] = s.upload_dir
     os.environ["UPM_SOURCE_TYPE"] = s.source_type
