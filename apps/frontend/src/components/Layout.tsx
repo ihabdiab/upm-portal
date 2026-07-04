@@ -21,6 +21,7 @@ import {
 } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
 import InsightsIcon from "@mui/icons-material/Insights";
+import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
 import TableViewOutlinedIcon from "@mui/icons-material/TableViewOutlined";
 import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
@@ -36,7 +37,8 @@ import LogoutIcon from "@mui/icons-material/Logout";
 import AssistantDock from "./ai/AssistantDock";
 import { useAuth } from "../auth/AuthContext";
 
-const NAV = [
+const NAV: { to: string; label: string; cap: string; icon: ReactNode; exact?: boolean }[] = [
+  { to: "/", label: "Overview", cap: "project:view", icon: <GridViewOutlinedIcon />, exact: true },
   { to: "/dashboards", label: "Dashboards", cap: "project:view", icon: <SpaceDashboardOutlinedIcon /> },
   { to: "/catalog", label: "Catalog", cap: "project:view", icon: <TableViewOutlinedIcon /> },
   { to: "/ingest", label: "Ingest", cap: "job:author", icon: <UploadFileOutlinedIcon /> },
@@ -109,7 +111,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             }}
           >
             {nav.map((n) => {
-              const active = loc.pathname.startsWith(n.to);
+              const active = n.exact ? loc.pathname === n.to : loc.pathname.startsWith(n.to);
               return (
                 <Button
                   key={n.to}
@@ -171,7 +173,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 key={n.to}
                 component={RouterLink}
                 to={n.to}
-                selected={loc.pathname.startsWith(n.to)}
+                selected={n.exact ? loc.pathname === n.to : loc.pathname.startsWith(n.to)}
                 onClick={() => setDrawerOpen(false)}
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>

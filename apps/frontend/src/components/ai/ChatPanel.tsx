@@ -30,6 +30,7 @@ interface Briefing { headline: string; lines: string[]; stale: string[]; finding
 const CONV_KEY = "upm.ai.conversation";
 const SPEAK_KEY = "upm.ai.speak";
 const BRIEF_KEY = "upm.ai.brief.dismissed"; // YYYY-MM-DD we last dismissed the briefing
+const PREFILL_KEY = "upm.ai.prefill"; // one-shot message stashed by the Command Center
 const SR: any = typeof window !== "undefined"
   ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
@@ -55,10 +56,18 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
     api.get("/ai/status").then(({ data }) => setStatus(data)).catch(() => setStatus({ enabled: false, provider: "none" }));
     getUiConfig().then((c: any) => setVoice({ in: !!c.voice_in, out: !!c.voice_out })).catch(() => {});
     loadConvs();
-    if (convId) loadConv(convId);
-    // Proactive briefing — shown once per day in the empty state (the "good morning" moment).
-    if (localStorage.getItem(BRIEF_KEY) !== new Date().toISOString().slice(0, 10)) {
-      api.get<Briefing>("/insights/briefing").then(({ data }) => setBriefing(data)).catch(() => {});
+    // Prefill from the Command Center ("Discuss with assistant" / anomaly chips): HomePage
+    // stashes a message + clears the conversation key, so we open a fresh chat and send it.
+    const prefill = localStorage.getItem(PREFILL_KEY);
+    if (prefill) {
+      localStorage.removeItem(PREFILL_KEY);
+      send(prefill);
+    } else {
+      if (convId) loadConv(convId);
+      // Proactive briefing — shown once per day in the empty state (the "good morning" moment).
+      if (localStorage.getItem(BRIEF_KEY) !== new Date().toISOString().slice(0, 10)) {
+        api.get<Briefing>("/insights/briefing").then(({ data }) => setBriefing(data)).catch(() => {});
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

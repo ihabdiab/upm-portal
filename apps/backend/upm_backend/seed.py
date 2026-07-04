@@ -64,6 +64,24 @@ def _ps_job() -> JobDefinition:
     )
 
 
+def _kpi_daily_job() -> JobDefinition:
+    """Daily region-level KPIs over ~90 days — a long, trend-shaped table for the
+    Executive Command Center and boardroom views (the synthetic source detects the
+    availability_pct/traffic_gb columns and generates daily-per-region rows)."""
+    return JobDefinition(
+        name="load_kpi_daily",
+        source=JobSource(
+            schema="SON",
+            table="kpi_daily",
+            mode=SourceMode.STRUCTURED,
+            columns=["timestamp", "region", "traffic_gb", "drop_rate", "availability_pct"],
+        ),
+        target_table="kpi_daily",
+        schedule=Schedule(every="1d"),
+        load_mode=LoadMode.FULL,
+    )
+
+
 def _dashboard_def() -> dict:
     return {
         "version": 1,
@@ -199,6 +217,7 @@ def seed_demo(session: Session) -> dict:
     admin_id = users["admin@upm.com"].id
     _ensure_job(session, _cs_job(), created_by=admin_id)
     _ensure_job(session, _ps_job(), created_by=admin_id)
+    _ensure_job(session, _kpi_daily_job(), created_by=admin_id)
 
     dash = (
         session.query(Dashboard)
@@ -219,5 +238,5 @@ def seed_demo(session: Session) -> dict:
     return {
         "project": PROJECT_NAME,
         "users": [{"email": e, "password": p, "role": r} for e, p, _n, r in DEMO_USERS],
-        "jobs": ["load_hybrid_cs_cell", "load_hybrid_ps_cell"],
+        "jobs": ["load_hybrid_cs_cell", "load_hybrid_ps_cell", "load_kpi_daily"],
     }

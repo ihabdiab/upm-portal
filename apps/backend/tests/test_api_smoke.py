@@ -109,7 +109,8 @@ def test_viewer_cannot_author_jobs(client):
 def test_builder_runs_job_and_sees_history(client):
     token = _login(client, "builder@upm.com", "builder12345")
     jobs = client.get("/api/jobs", headers=_auth(token)).json()
-    assert len(jobs) == 2
+    # cs_cell, ps_cell, kpi_daily — the three synthetic demo jobs.
+    assert len(jobs) == 3
     job_id = jobs[0]["id"]
 
     run = client.post(f"/api/jobs/{job_id}/run", headers=_auth(token))

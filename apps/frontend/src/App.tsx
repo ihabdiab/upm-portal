@@ -5,6 +5,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import { useAuth } from "./auth/AuthContext";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
+import HomePage from "./pages/HomePage";
 import CatalogPage from "./pages/CatalogPage";
 import DashboardsPage from "./pages/DashboardsPage";
 import DashboardViewPage from "./pages/DashboardViewPage";
@@ -47,7 +48,7 @@ export default function App() {
   return (
     <Layout>
       <Routes>
-        <Route path="/" element={<Navigate to="/dashboards" replace />} />
+        <Route path="/" element={<HomePage />} />
         <Route path="/catalog" element={<CatalogPage />} />
         <Route path="/dashboards" element={<DashboardsPage />} />
         <Route path="/dashboards/:id" element={<DashboardViewPage />} />
@@ -96,7 +97,7 @@ export default function App() {
             </Suspense>
           }
         />
-        <Route path="*" element={<Navigate to="/dashboards" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>
   );

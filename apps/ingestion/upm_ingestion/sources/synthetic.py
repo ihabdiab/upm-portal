@@ -19,11 +19,17 @@ from upm_ingestion.sources.base import ExtractResult
 REGIONS = ["North", "South", "East", "West"]
 NUM_CELLS = 12
 FULL_WINDOW_HOURS = 48
+DAILY_WINDOW_DAYS = 90
 
 _TRAFFIC_BASE = {"North": 42.0, "South": 31.0, "East": 26.0, "West": 37.0}
 _THROUGHPUT_BASE = {"North": 135.0, "South": 90.0, "East": 70.0, "West": 110.0}
 
 _STR_COLUMNS = {"cell_id", "region"}
+
+# Columns unique to the daily region-level KPI table (kpi_daily): their presence flips the
+# synthetic generator from hourly-per-cell to daily-per-region over a 90-day window, giving
+# the Executive Command Center a long, trend-shaped dataset to visualize.
+_DAILY_MARKERS = {"availability_pct", "traffic_gb"}
 
 
 def _sql_type(col: str) -> str:
@@ -51,6 +57,17 @@ def _metric(col: str, region: str, rnd: random.Random) -> float:
     return round(rnd.uniform(0.0, 100.0), 3)
 
 
+def _daily_metric(col: str, region: str, rnd: random.Random) -> float:
+    if col == "traffic_gb":
+        base = _TRAFFIC_BASE[region] * 20.0  # daily volume, GB scale
+        return round(max(0.0, rnd.gauss(base, base * 0.18)), 2)
+    if col == "availability_pct":
+        return round(min(100.0, max(90.0, rnd.gauss(99.5, 0.6))), 3)
+    if col == "drop_rate":
+        return round(max(0.0, rnd.gauss(0.8, 0.35)), 4)
+    return round(rnd.uniform(0.0, 100.0), 3)
+
+
 def _cell(i: int) -> tuple[str, str]:
     return f"CELL_{i:04d}", REGIONS[i % len(REGIONS)]
 
@@ -72,6 +89,29 @@ class SyntheticSource:
             points.append(t)
             t += timedelta(hours=1)
         return points
+
+    def _daily_rows(self, columns: list[str], row_cap: int):
+        """Daily-per-region rows over the last DAILY_WINDOW_DAYS (deterministic per day+region)."""
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        rows = []
+        latest: datetime | None = None
+        for d in range(DAILY_WINDOW_DAYS, -1, -1):
+            day = today - timedelta(days=d)
+            for region in REGIONS:
+                rnd = random.Random(f"{region}|{day.date().isoformat()}")
+                row = []
+                for col in columns:
+                    if col == "timestamp":
+                        row.append(day)
+                    elif col == "region":
+                        row.append(region)
+                    else:
+                        row.append(_daily_metric(col, region, rnd))
+                rows.append(tuple(row))
+                latest = day if latest is None or day > latest else latest
+                if len(rows) >= row_cap:
+                    return rows, latest
+        return rows, latest
 
     def _rows(self, columns: list[str], points: list[datetime], row_cap: int):
         rows = []
@@ -108,8 +148,11 @@ class SyntheticSource:
         if "timestamp" not in columns:
             columns = ["timestamp", *columns]
         incremental = job.watermark is not None
-        points = self._time_points(watermark_value, incremental)
-        rows, latest = self._rows(columns, points, row_cap)
+        if _DAILY_MARKERS & set(columns):
+            rows, latest = self._daily_rows(columns, row_cap)
+        else:
+            points = self._time_points(watermark_value, incremental)
+            rows, latest = self._rows(columns, points, row_cap)
 
         Path(landing_path).parent.mkdir(parents=True, exist_ok=True)
         con = duckdb.connect()
@@ -136,7 +179,10 @@ class SyntheticSource:
         columns = list(job.source.columns)
         if "timestamp" not in columns:
             columns = ["timestamp", *columns]
-        now = _hour_floor(datetime.now(UTC))
-        points = [now - timedelta(hours=h) for h in range(2)]
-        rows, _ = self._rows(columns, points, n)
+        if _DAILY_MARKERS & set(columns):
+            rows, _ = self._daily_rows(columns, n)
+        else:
+            now = _hour_floor(datetime.now(UTC))
+            points = [now - timedelta(hours=h) for h in range(2)]
+            rows, _ = self._rows(columns, points, n)
         return [dict(zip(columns, r, strict=False)) for r in rows[:n]]

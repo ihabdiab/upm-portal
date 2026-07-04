@@ -93,6 +93,6 @@ def test_ops_summary_payload(client):
     assert data["mode"] == "dev"
     assert data["tables_total"] >= 2
     assert data["stale_total"] == 0  # just loaded
-    assert data["jobs_total"] == 2
+    assert data["jobs_total"] == 3  # cs_cell, ps_cell, kpi_daily
     assert any(t["table"] == "hybrid_cs_cell" and t["stale"] is False for t in data["tables"])
     assert any(run["status"] == "success" for run in data["runs"])
