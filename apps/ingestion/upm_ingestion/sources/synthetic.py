@@ -60,6 +60,11 @@ def _metric(col: str, region: str, rnd: random.Random) -> float:
 def _daily_metric(col: str, region: str, rnd: random.Random) -> float:
     if col == "traffic_gb":
         base = _TRAFFIC_BASE[region] * 20.0  # daily volume, GB scale
+        # Intentional demo signal: North runs a sustained high-traffic outlier so the
+        # anomaly engine reliably flags it (and the ops journal writes an incident that
+        # links to [[North]]). Documented in the sample vault's "North" note.
+        if region == "North":
+            base *= 2.4
         return round(max(0.0, rnd.gauss(base, base * 0.18)), 2)
     if col == "availability_pct":
         return round(min(100.0, max(90.0, rnd.gauss(99.5, 0.6))), 3)

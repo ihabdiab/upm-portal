@@ -226,6 +226,26 @@ def cmd_kg_build(args: argparse.Namespace) -> None:
     print(json.dumps(result, indent=2, default=str))
 
 
+def cmd_journal(_args: argparse.Namespace) -> None:
+    """Write today's briefing + incident notes into the Obsidian vault (UPM_DOCS_DIR)."""
+    settings = apply_runtime_env(get_settings())
+    _init_schema()
+    from upm_control_plane import session_scope
+    from upm_dataplane import get_gateway
+
+    from upm_backend.vault_writer import VaultNotConfigured, write_journal
+
+    gw = get_gateway()
+    try:
+        with session_scope() as session:
+            result = write_journal(gw, session, settings)
+    except VaultNotConfigured as e:
+        raise SystemExit(str(e))
+    finally:
+        gw.close()
+    print(json.dumps(result, indent=2, default=str))
+
+
 def cmd_maintain(args: argparse.Namespace) -> None:
     """Retention + compaction: prune old landing files and CHECKPOINT the DB."""
     settings = apply_runtime_env(get_settings())
@@ -296,6 +316,10 @@ def main() -> None:
     kg = sub.add_parser("kg-build", help="build the GraphRAG knowledge graph (+ optional docs vault)")
     kg.add_argument("--docs", default=None, help="path to a Markdown/Obsidian vault to ingest")
     kg.set_defaults(func=cmd_kg_build)
+
+    sub.add_parser(
+        "journal", help="write today's briefing + incident notes into the Obsidian vault"
+    ).set_defaults(func=cmd_journal)
 
     args = parser.parse_args()
     args.func(args)

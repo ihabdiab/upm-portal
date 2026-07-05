@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Box, Button, Card, CardActionArea, CardContent, Chip, CircularProgress, Divider,
-  Grid, Paper, Stack, Typography,
+  Alert, Box, Button, Card, CardActionArea, CardContent, Chip, CircularProgress, Divider,
+  Grid, Paper, Snackbar, Stack, Typography,
 } from "@mui/material";
+import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import InsightsIcon from "@mui/icons-material/Insights";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AddIcon from "@mui/icons-material/Add";
@@ -73,6 +74,8 @@ export default function HomePage() {
   const [tables, setTables] = useState<TableSummary[] | null>(null);
   const [brief, setBrief] = useState<Briefing | null>(null);
   const [graph, setGraph] = useState<Graph | null>(null);
+  const [snack, setSnack] = useState<{ msg: string; sev: "success" | "error" } | null>(null);
+  const [journaling, setJournaling] = useState(false);
 
   useEffect(() => {
     api.get<TableSummary[]>("/catalog/tables").then(({ data }) => setTables(data)).catch(() => setTables([]));
@@ -85,6 +88,19 @@ export default function HomePage() {
     localStorage.setItem("upm.ai.prefill", text);
     localStorage.removeItem("upm.ai.conversation");
     nav("/assistant");
+  }
+
+  async function writeJournal() {
+    setJournaling(true);
+    try {
+      const { data } = await api.post("/insights/journal");
+      setSnack({ msg: `Wrote briefing + ${data.count} incident note(s) to the vault.`, sev: "success" });
+    } catch (e: any) {
+      const detail = e?.response?.data?.detail;
+      setSnack({ msg: typeof detail === "string" ? detail : "Journal write failed (is UPM_DOCS_DIR set?).", sev: "error" });
+    } finally {
+      setJournaling(false);
+    }
   }
 
   const staleCount = useMemo(() => (tables ?? []).filter((t) => t.stale).length, [tables]);
@@ -152,6 +168,12 @@ export default function HomePage() {
               <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
                 <AutoAwesomeIcon fontSize="small" color="primary" />
                 <Typography variant="subtitle1" sx={{ fontWeight: 700, flexGrow: 1 }}>Today's briefing</Typography>
+                {has("job:author") && (
+                  <Button size="small" startIcon={<MenuBookOutlinedIcon />} disabled={journaling}
+                    onClick={writeJournal}>
+                    Write to journal
+                  </Button>
+                )}
                 <Button size="small" variant="contained" startIcon={<AutoAwesomeIcon />}
                   onClick={() => askAssistant(
                     `Here is today's operational briefing:\n${(brief?.lines ?? []).join("\n")}\n\nWalk me through what needs attention and why.`,
@@ -268,6 +290,11 @@ export default function HomePage() {
           </Stack>
         </Grid>
       </Grid>
+
+      <Snackbar open={!!snack} autoHideDuration={6000} onClose={() => setSnack(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}>
+        {snack ? <Alert severity={snack.sev} onClose={() => setSnack(null)} variant="filled">{snack.msg}</Alert> : undefined}
+      </Snackbar>
     </Box>
   );
 }

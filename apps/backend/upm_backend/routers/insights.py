@@ -57,3 +57,21 @@ def get_briefing(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     return jsonable_encoder(briefing(services.gateway, session, settings))
+
+
+@router.post("/journal")
+def write_journal(
+    ctx: UserContext = Depends(require_cap("job:author")),
+    services=Depends(get_services),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    """Write today's briefing + one incident note per finding into the Obsidian vault
+    (UPM_DOCS_DIR/UPM Journal). Idempotent per day."""
+    from upm_backend.vault_writer import VaultNotConfigured
+    from upm_backend.vault_writer import write_journal as _write
+
+    try:
+        return _write(services.gateway, session, settings)
+    except VaultNotConfigured as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
