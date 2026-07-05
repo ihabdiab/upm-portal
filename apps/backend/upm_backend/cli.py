@@ -76,6 +76,8 @@ def cmd_demo(_args: argparse.Namespace) -> None:
     print("\nDemo ready. Start the API and log in:")
     for u in info["users"]:
         print(f"  {u['role']:8} {u['email']} / {u['password']}")
+    print("\nBuild the knowledge graph (+ the sample Obsidian vault):")
+    print("  uv run upm kg-build --docs docs/vault-sample")
 
 
 def cmd_load_csv(args: argparse.Namespace) -> None:
@@ -216,7 +218,9 @@ def cmd_kg_build(args: argparse.Namespace) -> None:
     gw = get_gateway()
     try:
         with session_scope() as session:
-            result = build_graph(gw, session, settings, docs_dir=args.docs)
+            result = build_graph(
+                gw, session, settings, docs_dir=args.docs or settings.docs_dir
+            )
     finally:
         gw.close()
     print(json.dumps(result, indent=2, default=str))

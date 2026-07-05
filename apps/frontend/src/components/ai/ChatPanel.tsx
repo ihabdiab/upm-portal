@@ -13,6 +13,7 @@ import AddCommentIcon from "@mui/icons-material/AddComment";
 import HistoryIcon from "@mui/icons-material/History";
 import PsychologyIcon from "@mui/icons-material/Psychology";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import { api, getToken } from "../../api/client";
 import { getUiConfig } from "../../api/uiConfig";
 
@@ -20,7 +21,7 @@ interface Action {
   kind: string;
   sql?: string; columns?: string[]; rows?: any[];
   widget?: any; dashboard_id?: number; job_id?: number; table?: string; content?: string;
-  tool?: string;
+  tool?: string; node_id?: string; title?: string; excerpt?: string;
   result?: any;
 }
 interface Msg { role: "user" | "assistant"; content: string; actions?: Action[] }
@@ -374,6 +375,22 @@ function ActionCard({ a, nav }: { a: Action; nav: (p: string) => void }) {
             <Typography key={i} variant="caption">{l}</Typography>
           ))}
         </Stack>
+      </Box>
+    );
+  }
+  if (a.kind === "doc") {
+    return (
+      <Box sx={{ mt: 0.5, border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
+        <Stack direction="row" alignItems="center" spacing={0.5}>
+          <DescriptionOutlinedIcon fontSize="small" color="primary" />
+          <Typography variant="caption" sx={{ fontWeight: 700, flexGrow: 1 }}>{a.title || a.node_id}</Typography>
+          {a.node_id && (
+            <Button size="small" onClick={() => nav("/knowledge")}>open in Knowledge</Button>
+          )}
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+          {a.excerpt || (a.content || "").slice(0, 240)}
+        </Typography>
       </Box>
     );
   }

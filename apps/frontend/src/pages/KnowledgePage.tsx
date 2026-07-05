@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Box, Button, Chip, CircularProgress, IconButton, InputAdornment, List, ListItemButton,
-  ListItemText, Paper, Stack, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Drawer, IconButton, InputAdornment, List,
+  ListItemButton, ListItemText, Paper, Stack, TextField, Typography,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
+import CloseIcon from "@mui/icons-material/Close";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ReactECharts from "echarts-for-react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import MarkdownLite from "../components/MarkdownLite";
 
 interface GNode { id: string; type: string; label: string; props?: any }
 interface GEdge { src: string; dst: string; rel: string }
@@ -49,6 +52,7 @@ export default function KnowledgePage() {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<GNode[]>([]);
   const [selected, setSelected] = useState<GNode | null>(null);
+  const [doc, setDoc] = useState<{ id: string; label: string; props: any } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const chartRef = useRef<any>(null);
@@ -77,6 +81,20 @@ export default function KnowledgePage() {
     setSelected(n); setBusy(true); setRoot(n.id);
     try { const { data } = await api.get<Graph>(`/graph/node/${encodeURIComponent(n.id)}/ego`, { params: { depth: 2 } }); setGraph(data); }
     finally { setBusy(false); }
+    if (n.type === "doc") openDoc(n.id);
+  }
+  async function openDoc(nodeId: string) {
+    try { const { data } = await api.get(`/graph/doc/${encodeURIComponent(nodeId)}`); setDoc(data); }
+    catch { /* not a doc / missing */ }
+  }
+  async function followWikilink(target: string) {
+    // Resolve a [[wikilink]] to a node and, when it's a doc, open it.
+    try {
+      const { data } = await api.get("/graph/search", { params: { q: target } });
+      const hit = (data.results as GNode[]).find((r) => r.label.toLowerCase() === target.toLowerCase())
+        ?? (data.results as GNode[])[0];
+      if (hit) { setDoc(null); focusNode(hit); }
+    } catch { /* ignore */ }
   }
 
   const option = useMemo(() => (graph ? buildOption(graph, root) : null), [graph, root]);
@@ -153,6 +171,30 @@ export default function KnowledgePage() {
             : <Box sx={{ display: "grid", placeItems: "center", height: "100%" }}><Typography color="text.secondary">No graph yet.</Typography></Box>}
         </Paper>
       </Stack>
+
+      <Drawer anchor="right" open={!!doc} onClose={() => setDoc(null)}
+        PaperProps={{ sx: { width: { xs: "100%", sm: 460 } } }}>
+        {doc && (
+          <Box sx={{ p: 2 }}>
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+              <DescriptionOutlinedIcon color="primary" fontSize="small" />
+              <Typography variant="h6" sx={{ flexGrow: 1 }}>{doc.label}</Typography>
+              <IconButton size="small" onClick={() => setDoc(null)}><CloseIcon fontSize="small" /></IconButton>
+            </Stack>
+            {!!(doc.props?.tags?.length) && (
+              <Stack direction="row" gap={0.5} flexWrap="wrap" sx={{ mb: 1 }}>
+                {doc.props.tags.map((t: string) => <Chip key={t} size="small" variant="outlined" label={`#${t}`} />)}
+              </Stack>
+            )}
+            {doc.props?.path && (
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                {doc.props.path}.md
+              </Typography>
+            )}
+            <MarkdownLite text={doc.props?.content || "(empty)"} onLink={followWikilink} />
+          </Box>
+        )}
+      </Drawer>
     </Box>
   );
 }

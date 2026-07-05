@@ -103,6 +103,36 @@ def test_docs_ingestion_wikilinks(client, tmp_path):
     assert any(e["rel"] == "links" and e["dst"] == "doc:b" for e in ego["edges"])
 
 
+def test_docs_content_frontmatter_and_search(client, tmp_path):
+    token = _login(client, "builder@upm.com", "builder12345")
+    vault = tmp_path / "vault"
+    (vault / "runbooks").mkdir(parents=True)
+    (vault / "runbooks" / "escalation.md").write_text(
+        "---\ntitle: Escalation Runbook\ntags:\n  - runbook\n  - process\naliases:\n  - Escalation\n---\n"
+        "# Escalation Runbook\n\nPage on-call when the z-score exceeds five.\n",
+        encoding="utf-8",
+    )
+    built = client.post("/api/graph/build", headers=_auth(token),
+                        json={"docs_dir": str(vault)}).json()
+    assert built["docs"] == 1
+
+    # doc endpoint returns full content + parsed tags (frontmatter, not the H1).
+    doc = client.get("/api/graph/doc/doc:runbooks/escalation", headers=_auth(token))
+    assert doc.status_code == 200, doc.text
+    body = doc.json()
+    assert body["label"] == "Escalation Runbook"
+    assert set(body["props"]["tags"]) == {"runbook", "process"}
+    assert "Page on-call" in body["props"]["content"]
+
+    # full-text-ish search over doc content, available to viewers.
+    viewer = _login(client, "viewer@upm.com", "viewer12345")
+    res = client.get("/api/graph/docsearch", headers=_auth(viewer), params={"q": "on-call"})
+    assert res.status_code == 200, res.text
+    hits = res.json()["results"]
+    assert any(h["id"] == "doc:runbooks/escalation" for h in hits)
+    assert "on-call" in hits[0]["snippet"].lower()
+
+
 def test_build_requires_author(client):
     viewer = _login(client, "viewer@upm.com", "viewer12345")
     assert client.post("/api/graph/build", headers=_auth(viewer), json={}).status_code == 403

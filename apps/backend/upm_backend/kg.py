@@ -16,12 +16,15 @@ import re
 from collections import deque
 from pathlib import Path
 
+import yaml
 from sqlalchemy.orm import Session
 from upm_control_plane.models import KgEdge, KgNode
 from upm_sql_tools.identifiers import quote_ident
 
 from upm_backend.config import Settings
 from upm_backend.insights import _pick_metric, detect_anomalies
+
+_DOC_CONTENT_CAP = 50_000
 
 # Candidate column names, by role (case-insensitive, exact-then-contains).
 _ENTITY_COLS = ("SITE", "SITE_ID", "CELL_ID", "CELL", "ENODEB", "GNODEB", "BTS")
@@ -152,37 +155,70 @@ def build_graph(gateway, session: Session, settings: Settings, docs_dir: str | N
             "docs": docs_added}
 
 
+def _parse_frontmatter(text: str) -> tuple[dict, str]:
+    """Split a leading YAML `---` frontmatter block from the body. Returns ({}, text) when
+    absent or unparseable (so ingestion never fails on a malformed note)."""
+    if not text.startswith("---"):
+        return {}, text
+    m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.DOTALL)
+    if not m:
+        return {}, text
+    try:
+        meta = yaml.safe_load(m.group(1))
+    except yaml.YAMLError:
+        return {}, text
+    return (meta if isinstance(meta, dict) else {}), m.group(2)
+
+
+def _as_list(v) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [t.strip() for t in v.split(",") if t.strip()]
+    if isinstance(v, (list, tuple)):
+        return [str(t).strip() for t in v if str(t).strip()]
+    return [str(v).strip()]
+
+
 def _ingest_docs(root: Path, nodes: dict, add_node, add_edge) -> int:
-    """Markdown vault -> doc nodes + [[wikilink]] edges + entity-mention edges."""
+    """Markdown/Obsidian vault -> doc nodes (content, tags, excerpt in props) +
+    [[wikilink]] edges + entity-mention edges. Honors frontmatter title/aliases/tags."""
     files = sorted(root.rglob("*.md"))
     label_index = {n["label"].lower(): nid for nid, n in nodes.items()
                    if n["type"] in ("site", "area") and len(n["label"]) >= 3}
     title_to_id: dict[str, str] = {}
-    contents: dict[str, str] = {}
+    bodies: dict[str, str] = {}
 
     for f in files:
         try:
             text = f.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        meta, body = _parse_frontmatter(text)
         rel = f.relative_to(root).with_suffix("").as_posix()
-        m = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
-        title = (m.group(1).strip() if m else f.stem)
-        nid = add_node(f"doc:{rel}", "doc", title, {"path": rel})
-        title_to_id[title.lower()] = nid
-        title_to_id[f.stem.lower()] = nid
-        contents[nid] = text
+        h1 = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
+        title = str(meta.get("title") or (h1.group(1).strip() if h1 else f.stem))
+        tags = _as_list(meta.get("tags"))
+        excerpt = re.sub(r"^#.*$", "", body, count=1, flags=re.MULTILINE).strip()[:300]
+        nid = add_node(f"doc:{rel}", "doc", title[:400], {
+            "path": rel, "tags": tags, "excerpt": excerpt,
+            "content": body[:_DOC_CONTENT_CAP],
+        })
+        for alias in [title, f.stem, *_as_list(meta.get("aliases"))]:
+            if alias:
+                title_to_id[alias.lower()] = nid
+        bodies[nid] = body
 
-    for nid, text in contents.items():
-        for target in _WIKILINK.findall(text):
+    for nid, body in bodies.items():
+        for target in _WIKILINK.findall(body):
             tid = title_to_id.get(target.strip().lower())
-            if tid:
+            if tid and tid != nid:
                 add_edge(nid, tid, "links")
-        low = text.lower()
+        low = body.lower()
         for label, ent_id in label_index.items():
             if re.search(rf"\b{re.escape(label)}\b", low):
                 add_edge(nid, ent_id, "mentions")
-    return len(contents)
+    return len(bodies)
 
 
 # ----- retrieval -------------------------------------------------------------
@@ -249,3 +285,42 @@ def stats(session: Session) -> dict:
     by_type = dict(session.query(KgNode.type, func.count()).group_by(KgNode.type).all())
     return {"nodes": session.query(KgNode).count(), "edges": session.query(KgEdge).count(),
             "by_type": by_type}
+
+
+# ----- documents (Obsidian vault) --------------------------------------------
+
+def doc_get(session: Session, node_id: str) -> dict | None:
+    """Full doc node (with content/tags in props), or None if it isn't a doc."""
+    n = session.get(KgNode, node_id)
+    if n is None or n.type != "doc":
+        return None
+    return _node_dict(n)
+
+
+def doc_search(session: Session, q: str, limit: int = 8) -> list[dict]:
+    """Search doc nodes by title/body and return a snippet around the first match. Simple
+    substring scan — fine at vault scale (hundreds of notes); no external FTS engine."""
+    ql = q.strip().lower()
+    if not ql:
+        return []
+    results: list[dict] = []
+    for n in session.query(KgNode).filter(KgNode.type == "doc").all():
+        props = n.props or {}
+        content = str(props.get("content") or "")
+        idx = content.lower().find(ql)
+        title_hit = ql in n.label.lower()
+        if idx < 0 and not title_hit:
+            continue
+        if idx >= 0:
+            start, end = max(0, idx - 120), min(len(content), idx + len(ql) + 120)
+            snippet = (("…" if start else "") + content[start:end].strip()
+                       + ("…" if end < len(content) else ""))
+        else:
+            snippet = str(props.get("excerpt") or content[:200]).strip()
+        results.append({
+            "id": n.id, "title": n.label, "path": props.get("path"),
+            "tags": props.get("tags") or [], "snippet": snippet,
+            "score": 0 if title_hit else 1,  # title matches rank first
+        })
+    results.sort(key=lambda r: r["score"])
+    return results[:limit]

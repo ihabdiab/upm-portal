@@ -31,7 +31,10 @@ def build(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    return kg.build_graph(services.gateway, session, settings, docs_dir=body.docs_dir)
+    # Explicit docs_dir wins; otherwise fall back to the configured vault (UPM_DOCS_DIR).
+    return kg.build_graph(
+        services.gateway, session, settings, docs_dir=body.docs_dir or settings.docs_dir
+    )
 
 
 @router.get("/stats")
@@ -70,3 +73,24 @@ def node_ego(
     if session.get(KgNode, node_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown node {node_id!r}")
     return jsonable_encoder(kg.ego(session, node_id, depth=depth))
+
+
+@router.get("/docsearch")
+def docsearch(
+    q: str = Query(min_length=1),
+    _: UserContext = Depends(require_cap("project:view")),
+    session: Session = Depends(get_session),
+) -> dict:
+    return {"results": jsonable_encoder(kg.doc_search(session, q))}
+
+
+@router.get("/doc/{node_id:path}")
+def get_doc(
+    node_id: str,
+    _: UserContext = Depends(require_cap("project:view")),
+    session: Session = Depends(get_session),
+) -> dict:
+    doc = kg.doc_get(session, node_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown doc {node_id!r}")
+    return jsonable_encoder(doc)

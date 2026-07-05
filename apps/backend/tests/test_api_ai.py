@@ -101,6 +101,30 @@ def test_agent_profiles_table(client):
     assert {"region", "traffic"} <= names
 
 
+def test_agent_reads_docs(client, tmp_path):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)  # builder holds job:author, needed to build the graph
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "policy.md").write_text(
+        "---\ntitle: Refund Policy\ntags:\n  - policy\n---\n# Refund Policy\nRefunds within 30 days.\n",
+        encoding="utf-8",
+    )
+    client.post("/api/graph/build", headers=h, json={"docs_dir": str(vault)})
+
+    set_mock_script([
+        LLMResult(tool_calls=[ToolCall(id="s1", name="search_docs", args={"query": "refund"})]),
+        LLMResult(tool_calls=[ToolCall(id="r1", name="read_doc", args={"node_id": "doc:policy"})]),
+        LLMResult(text="Per the Refund Policy, refunds are within 30 days."),
+    ])
+    r = client.post("/api/ai/chat", headers=h, json={"message": "what's our refund policy?"})
+    assert r.status_code == 200, r.text
+    docs = [a for a in r.json()["actions"] if a["kind"] == "doc"]
+    assert docs and docs[0]["title"] == "Refund Policy"
+    assert "30 days" in docs[0]["content"]
+
+
 def test_agent_can_create_dashboard(client):
     from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
 

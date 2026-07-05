@@ -66,7 +66,9 @@ def build_system_prompt(session: Session, tc: ToolContext) -> str:
         "and run_readonly_sql to get real results, then answer concisely. To visualize, call "
         "propose_chart (the user reviews it). To materialize a "
         "derived table call create_transform_job; to build a dashboard call create_dashboard with one "
-        "of the user's project ids. When the user shares a lasting preference (favorite KPIs, regions, "
+        "of the user's project ids. For policy/context/runbook questions (escalation, maintenance, "
+        "what a site/area is known for), call search_docs then read_doc and cite the doc title. "
+        "When the user shares a lasting preference (favorite KPIs, regions, "
         "their name, default chart style), call remember to persist it. Quote identifiers with double "
         "quotes. Keep answers short and conversational (they may be read aloud)."
         + mcp_block

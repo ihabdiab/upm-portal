@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     def ai_enabled(self) -> bool:
         return self.llm_provider in ("anthropic", "openai") and bool(self.llm_api_key or self.llm_base_url)
 
+    # Knowledge base: a Markdown / Obsidian vault the KG ingests (doc nodes with content,
+    # tags, wikilinks) and the assistant can search + read. Also the target the ops journal
+    # (auto-written briefings/incidents) writes back into. Empty => docs features are inert.
+    docs_dir: str | None = None
+
     # Web
     cors_origins: str = "*"
 

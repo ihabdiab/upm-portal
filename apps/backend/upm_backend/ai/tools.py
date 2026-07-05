@@ -104,6 +104,29 @@ TOOL_DEFS: list[dict] = [
         },
     },
     {
+        "name": "search_docs",
+        "description": "Search the knowledge base (ingested Obsidian/Markdown vault: runbooks, "
+                       "policies, site/area notes, the platform's own ops journal) for relevant "
+                       "documents. Returns titles, node ids, and matching snippets. Use for "
+                       "'what's our policy on…', 'the escalation runbook', 'notes about <area>'.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "read_doc",
+        "description": "Read the full text of a knowledge-base document by its node id (from "
+                       "search_docs, e.g. 'doc:runbooks/escalation'). Cite the document title "
+                       "in your answer.",
+        "parameters": {
+            "type": "object",
+            "properties": {"node_id": {"type": "string"}},
+            "required": ["node_id"],
+        },
+    },
+    {
         "name": "propose_chart",
         "description": "Propose a dashboard widget (chart) spec for the user to review; does not save.",
         "parameters": {
@@ -289,6 +312,31 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
                           for n in res["nodes"]],
                 "edges": res["edges"],
             }))
+
+        if name == "search_docs":
+            from upm_backend.kg import doc_search
+            results = doc_search(tc.session, args.get("query", ""), limit=5)
+            return json.dumps([
+                {"node_id": r["id"], "title": r["title"], "tags": r["tags"],
+                 "snippet": r["snippet"]}
+                for r in results
+            ])
+
+        if name == "read_doc":
+            from upm_backend.kg import doc_get
+            node_id = args.get("node_id", "")
+            doc = doc_get(tc.session, node_id)
+            if doc is None:
+                return f"error: unknown doc {node_id!r}"
+            props = doc.get("props") or {}
+            content = str(props.get("content") or "")
+            cap = tc.settings.llm_tool_result_max_chars
+            tc.actions.append({
+                "kind": "doc", "node_id": node_id, "title": doc["label"],
+                "excerpt": props.get("excerpt"), "content": content[:4000],
+            })
+            return json.dumps({"title": doc["label"], "path": props.get("path"),
+                               "content": content[:cap]})
 
         if name == "propose_chart":
             widget = {
