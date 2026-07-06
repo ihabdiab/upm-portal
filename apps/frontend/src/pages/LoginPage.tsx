@@ -49,7 +49,7 @@ export default function LoginPage() {
             </Typography>
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Telecom IT-OSS Unified Performance Management
+            Unified Performance Management — data, maps, and an AI copilot for your network.
           </Typography>
           <form onSubmit={submit}>
             <Stack spacing={2}>
