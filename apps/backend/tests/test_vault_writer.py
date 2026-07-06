@@ -4,9 +4,8 @@ wikilinks) and is idempotent per day."""
 from __future__ import annotations
 
 import pytest
-
-from upm_backend.config import Settings
 from upm_backend import vault_writer
+from upm_backend.config import Settings
 
 _BRIEFING = {
     "tables_scanned": 3,

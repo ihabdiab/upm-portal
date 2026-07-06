@@ -14,6 +14,8 @@ import HistoryIcon from "@mui/icons-material/History";
 import PsychologyIcon from "@mui/icons-material/Psychology";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { api, getToken } from "../../api/client";
 import { getUiConfig } from "../../api/uiConfig";
 
@@ -37,7 +39,7 @@ const SR: any = typeof window !== "undefined"
 
 export default function ChatPanel({ height = 520 }: { height?: number | string }) {
   const nav = useNavigate();
-  const [status, setStatus] = useState<{ enabled: boolean; provider: string } | null>(null);
+  const [status, setStatus] = useState<{ enabled: boolean; provider: string; model?: string } | null>(null);
   const [voice, setVoice] = useState<{ in: boolean; out: boolean }>({ in: false, out: false });
   const [messages, setMessages] = useState<Msg[]>([]);
   const [convId, setConvId] = useState<number | null>(() => Number(localStorage.getItem(CONV_KEY)) || null);
@@ -48,6 +50,10 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
   const [speak, setSpeak] = useState(() => localStorage.getItem(SPEAK_KEY) === "1");
   const [histAnchor, setHistAnchor] = useState<HTMLElement | null>(null);
   const [briefing, setBriefing] = useState<Briefing | null>(null);
+  const [memAnchor, setMemAnchor] = useState<HTMLElement | null>(null);
+  const [mems, setMems] = useState<{ id: number; content: string }[]>([]);
+  const [newFact, setNewFact] = useState("");
+  const [topTable, setTopTable] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<any>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
@@ -56,6 +62,9 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
   useEffect(() => {
     api.get("/ai/status").then(({ data }) => setStatus(data)).catch(() => setStatus({ enabled: false, provider: "none" }));
     getUiConfig().then((c: any) => setVoice({ in: !!c.voice_in, out: !!c.voice_out })).catch(() => {});
+    api.get<any[]>("/catalog/tables")
+      .then(({ data }) => setTopTable(data.length ? [...data].sort((a, b) => b.row_count - a.row_count)[0].table_name : null))
+      .catch(() => {});
     loadConvs();
     // Prefill from the Command Center ("Discuss with assistant" / anomaly chips): HomePage
     // stashes a message + clears the conversation key, so we open a fresh chat and send it.
@@ -76,6 +85,17 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
 
   async function loadConvs() {
     try { const { data } = await api.get<Conv[]>("/ai/conversations"); setConvs(data); } catch { /* */ }
+  }
+  async function loadMems() {
+    try { const { data } = await api.get("/ai/memory"); setMems(data); } catch { /* */ }
+  }
+  async function addFact() {
+    const f = newFact.trim();
+    if (!f) return;
+    try { await api.post("/ai/memory", { content: f }); setNewFact(""); loadMems(); } catch { /* */ }
+  }
+  async function delMem(id: number) {
+    try { await api.delete(`/ai/memory/${id}`); loadMems(); } catch { /* */ }
   }
   async function loadConv(id: number) {
     try {
@@ -206,7 +226,14 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
     <Box sx={{ display: "flex", flexDirection: "column", height }}>
       <Stack direction="row" alignItems="center" spacing={0.5} sx={{ px: 1, py: 0.5, borderBottom: 1, borderColor: "divider" }}>
         <PsychologyIcon fontSize="small" color="primary" />
-        <Typography variant="caption" sx={{ fontWeight: 700, flexGrow: 1 }}>Assistant</Typography>
+        <Typography variant="caption" sx={{ fontWeight: 700 }}>Assistant</Typography>
+        {status?.enabled && status.model && (
+          <Tooltip title={`Model: ${status.provider} · ${status.model}`}>
+            <Chip size="small" variant="outlined" label={status.model} sx={{ height: 18, fontSize: 10 }} />
+          </Tooltip>
+        )}
+        <Box sx={{ flexGrow: 1 }} />
+        <Tooltip title="What I remember"><IconButton size="small" onClick={(e) => { loadMems(); setMemAnchor(e.currentTarget); }}><BookmarkBorderIcon fontSize="small" /></IconButton></Tooltip>
         <Tooltip title="New chat"><IconButton size="small" onClick={newChat}><AddCommentIcon fontSize="small" /></IconButton></Tooltip>
         <Tooltip title="History"><IconButton size="small" onClick={(e) => { loadConvs(); setHistAnchor(e.currentTarget); }}><HistoryIcon fontSize="small" /></IconButton></Tooltip>
         <Tooltip title={`Voice replies: ${speak ? "on" : "off"}${voice.out ? " (local)" : ""}`}>
@@ -223,6 +250,25 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
           </MenuItem>
         ))}
       </Menu>
+      <Menu anchorEl={memAnchor} open={!!memAnchor} onClose={() => setMemAnchor(null)}
+        slotProps={{ paper: { sx: { width: 320, maxHeight: 380 } } }}>
+        <Box sx={{ px: 1.5, py: 0.5 }}>
+          <Typography variant="caption" sx={{ fontWeight: 700 }}>What I remember about you</Typography>
+        </Box>
+        {mems.length === 0 && <MenuItem disabled sx={{ fontSize: 13 }}>Nothing yet — I'll remember your preferences as we talk.</MenuItem>}
+        {mems.map((m) => (
+          <MenuItem key={m.id} disableRipple sx={{ whiteSpace: "normal", alignItems: "flex-start" }}>
+            <Typography variant="body2" sx={{ flexGrow: 1, pr: 1 }}>{m.content}</Typography>
+            <IconButton size="small" edge="end" onClick={() => delMem(m.id)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+          </MenuItem>
+        ))}
+        <Box sx={{ display: "flex", gap: 1, px: 1.5, py: 1, borderTop: 1, borderColor: "divider" }}>
+          <TextField size="small" fullWidth placeholder="Add a fact…" value={newFact}
+            onChange={(e) => setNewFact(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addFact(); } }} />
+          <Button size="small" onClick={addFact} disabled={!newFact.trim()}>Add</Button>
+        </Box>
+      </Menu>
 
       {status && !status.enabled && (
         <Alert severity="info" sx={{ m: 1 }}>
@@ -238,11 +284,23 @@ export default function ChatPanel({ height = 520 }: { height?: number | string }
           />
         )}
         {messages.length === 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
-            Ask about your data — e.g. “average CS traffic by region”, or “build a dashboard of
-            drop rate by governorate”. I remember our chats and what you care about. 🎙️ tap the mic to
-            talk; 🔊 to hear replies.
-          </Typography>
+          <Box sx={{ p: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Ask about your data — I answer with real SQL, remember what you care about, and can
+              search the knowledge base. 🎙️ tap the mic to talk; 🔊 to hear replies.
+            </Typography>
+            <Stack direction="row" gap={0.75} flexWrap="wrap">
+              {[
+                "Brief me on the network",
+                topTable ? `What's in ${topTable}?` : "What tables do we have?",
+                "Any anomalies in the last load?",
+                "Search the knowledge base for the escalation policy",
+              ].map((p) => (
+                <Chip key={p} size="small" variant="outlined" label={p} onClick={() => send(p)}
+                  sx={{ cursor: "pointer" }} />
+              ))}
+            </Stack>
+          </Box>
         )}
         <Stack spacing={1.5}>
           {messages.map((m, i) => (

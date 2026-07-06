@@ -355,8 +355,24 @@ def execute_tool(name: str, args: dict, tc: ToolContext) -> str:
             fact = (args.get("fact") or "").strip()
             if not fact:
                 return "error: empty fact"
+            norm = fact.lower()
+            existing = (
+                tc.session.query(AiMemory)
+                .filter(AiMemory.user_id == tc.ctx.user.id).all()
+            )
+            if any((m.content or "").strip().lower() == norm for m in existing):
+                tc.actions.append({"kind": "remembered", "content": fact})
+                return "already in long-term memory"
             tc.session.add(AiMemory(user_id=tc.ctx.user.id, content=fact[:1000]))
             tc.session.flush()
+            # Keep only the 100 newest memories so the store (and the prompt) stays bounded.
+            overflow = (
+                tc.session.query(AiMemory)
+                .filter(AiMemory.user_id == tc.ctx.user.id)
+                .order_by(AiMemory.created_at.desc()).all()[100:]
+            )
+            for old in overflow:
+                tc.session.delete(old)
             tc.actions.append({"kind": "remembered", "content": fact})
             return "saved to long-term memory"
 

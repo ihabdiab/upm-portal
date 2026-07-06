@@ -53,3 +53,6 @@ graphify-out/
 
 # Vendored Obsidian Agent Skills pack (reference material, not app source)
 obsidian-skills-main/
+
+# User-provided source-schema crawl (reference material, not app source)
+sample_of_data_can_be_used/

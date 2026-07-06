@@ -88,7 +88,43 @@ this in ClickHouse mode with small on-prem models; a stronger model or a memory 
 
 ## 6. Writing effective long-term memories
 
-The `remember` tool + `/api/ai/memory` seed the system prompt (last 40 entries). Memories
-that pull weight name *when* they apply: "for coverage questions, prefer the
-`hybrid_cs_cell` table" beats "likes hybrid_cs_cell". Prune stale ones — they occupy the
-cache-unfriendly tail of the prompt and steer every conversation.
+The `remember` tool + `/api/ai/memory` seed the system prompt. Memories are **relevance-ranked**
+per turn (entries sharing a keyword with the user's message rank first, then newest), capped at
+15 (8 in compact mode), and **deduplicated** on write (an identical fact is not stored twice; the
+store is capped at 100 newest). The memory menu in the chat header lets users view, add, and
+delete facts directly. Memories that pull weight name *when* they apply: "for coverage questions,
+prefer the `hybrid_cs_cell` table" beats "likes hybrid_cs_cell".
+
+## 7. History windowing & the rolling summary
+
+The agent never receives an unbounded transcript. Past a threshold (14 turns; 10 in compact mode)
+the older turns are condensed into a **rolling summary** — one extra provider call that keeps
+table names, numbers, and decisions — persisted as an `AiMessage(role="summary")` row and fed back
+as a leading preamble, with only the last 12 (8 compact) turns kept verbatim. The summary row is
+excluded from the conversation the UI shows. Assistant turns also carry a short **tool-use replay**
+suffix (`[tools used: sql→3 rows | profiled t | …]`) so the model remembers what it computed. Net
+effect: long conversations stay cheap and grounded.
+
+## 8. Provider profiles (the LLM switch)
+
+The LLM is a governed switch. `start-local.ps1 -LLM <profile>` sets the environment; the chat
+header shows the active model as a chip.
+
+| Profile | Command | Provider / model | Compact | Cost |
+|---|---|---|---|---|
+| `gemma` (default) | `.\start-local.ps1` | Ollama, `gemma4:e4b` | **auto-on** (small model) | $0 |
+| `qwen` | `.\start-local.ps1 -LLM qwen` | company vLLM (`UPM_QWEN_BASE_URL`), `Qwen2.5-32B-Instruct` | off | $0 |
+| `anthropic` | `.\start-local.ps1 -LLM anthropic` | Claude (`UPM_LLM_API_KEY` you set) | off | ≤ $5 — see below |
+| `none` | `.\start-local.ps1 -LLM none` | disabled | — | $0 |
+
+**Compact mode** (`UPM_LLM_COMPACT`, auto-on for models whose name contains gemma/phi/1b–4b): trims
+the tool set to 7 core tools (list_tables, profile_table, run_readonly_sql, get_briefing,
+search_docs, propose_chart, remember), shortens the system-prompt workflow, and tightens the
+history/memory windows — this is what makes a 4B local model usable for the demo. A 32B Qwen or a
+Claude model runs the full tool set (compact off).
+
+**Anthropic cost governance (≤ $5 POC cap):** the profile is opt-in and never stores a key. Guards:
+`UPM_LLM_MAX_TOKENS=1500`, `UPM_RATE_LIMIT_AI_PER_MIN=20`, prompt caching on. `claude-haiku-4-5`
+(~$0.005–0.01/turn) keeps hundreds of turns under $1; `claude-sonnet-4-6` (~$0.02–0.04/turn with
+caching) makes a full rehearsal + demo ≈ $1–2. Recommendation: rehearse on gemma/qwen, flip to
+sonnet only for the live demo.

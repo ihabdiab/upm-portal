@@ -18,6 +18,7 @@ from upm_control_plane.models import AiConversation, AiMemory, AiMessage
 from upm_sql_tools.validate import SqlValidationError, assert_select_only
 
 from upm_backend.ai.agent import run_agent, run_agent_stream
+from upm_backend.ai.history import build_agent_history
 from upm_backend.ai.providers import get_provider
 from upm_backend.ai.tools import ToolContext
 from upm_backend.config import Settings, get_settings
@@ -99,7 +100,7 @@ def get_conversation(
     conv = _own_conversation(session, ctx, conv_id)
     msgs = (
         session.query(AiMessage)
-        .filter(AiMessage.conversation_id == conv_id)
+        .filter(AiMessage.conversation_id == conv_id, AiMessage.role != "summary")
         .order_by(AiMessage.id).all()
     )
     return {
@@ -227,11 +228,8 @@ def chat(
         conv = AiConversation(user_id=ctx.user.id, title=body.message[:60])
         session.add(conv)
         session.flush()
-    prior = (
-        session.query(AiMessage).filter(AiMessage.conversation_id == conv.id)
-        .order_by(AiMessage.id).all()
-    )
-    history = [{"role": m.role, "content": m.content} for m in prior]
+    # History window + rolling summary (persists an AiMessage(role="summary") past a threshold).
+    history = build_agent_history(session, provider, settings, conv.id)
 
     tc = ToolContext(ctx=ctx, session=session, services=services, settings=settings, actions=[])
     try:
@@ -292,11 +290,7 @@ def chat_stream(
                     conv = AiConversation(user_id=ctx.user.id, title=body.message[:60])
                     s.add(conv)
                     s.flush()
-                prior = (
-                    s.query(AiMessage).filter(AiMessage.conversation_id == conv.id)
-                    .order_by(AiMessage.id).all()
-                )
-                history = [{"role": m.role, "content": m.content} for m in prior]
+                history = build_agent_history(s, provider, settings, conv.id)
                 tc = ToolContext(ctx=ctx, session=s, services=services, settings=settings, actions=[])
 
                 yield _sse({"type": "meta", "conversation_id": conv.id})

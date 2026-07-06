@@ -72,6 +72,19 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2               # extra attempts on transient LLM failures
     llm_tool_result_max_chars: int = 8000  # cap on any tool result string fed to the model
     llm_prompt_cache: bool = True          # Anthropic: cache_control breakpoint on the system block
+    # Compact mode: trims the tool set (7 core tools), shortens the system prompt, and tightens
+    # the history/memory windows so a small local model (gemma-4B etc.) can drive the loop.
+    # Auto-on for small OpenAI-compatible models; force with UPM_LLM_COMPACT=1.
+    llm_compact: bool = False
+
+    @property
+    def compact_mode(self) -> bool:
+        if self.llm_compact:
+            return True
+        m = (self.llm_model or "").lower()
+        return self.llm_provider == "openai" and any(
+            k in m for k in ("gemma", "phi", "1b", "2b", "3b", "4b")
+        )
     # Sampling temperature, sent by the OpenAI-compatible provider only. Never sent to
     # Anthropic (newer Claude models reject sampling params).
     llm_temperature: float | None = None

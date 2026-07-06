@@ -218,6 +218,81 @@ def test_chat_stream_emits_tokens_and_persists(client):
     assert any(m["role"] == "assistant" and "streamed" in m["content"] for m in msgs)
 
 
+def test_long_conversation_creates_summary(client):
+    from upm_backend.ai.providers import LLMResult, set_mock_script
+    from upm_control_plane import session_scope
+    from upm_control_plane.models import AiMessage
+
+    h = _auth(client)
+    set_mock_script([LLMResult(text="ok") for _ in range(80)])
+    conv_id = None
+    for i in range(16):
+        r = client.post("/api/ai/chat", headers=h,
+                        json={"message": f"question number {i}", "conversation_id": conv_id})
+        assert r.status_code == 200, r.text
+        conv_id = r.json()["conversation_id"]
+
+    # A rolling summary row was created (once, refreshed in place).
+    with session_scope() as s:
+        summaries = (
+            s.query(AiMessage)
+            .filter(AiMessage.conversation_id == conv_id, AiMessage.role == "summary").count()
+        )
+        total = s.query(AiMessage).filter(AiMessage.conversation_id == conv_id).count()
+    assert summaries == 1
+
+    # The conversation the UI shows excludes the summary row.
+    msgs = client.get(f"/api/ai/conversations/{conv_id}", headers=h).json()["messages"]
+    assert all(m["role"] in ("user", "assistant") for m in msgs)
+    assert len(msgs) == total - 1
+
+
+def test_remember_dedupes(client):
+    from upm_backend.ai.providers import LLMResult, ToolCall, set_mock_script
+
+    h = _auth(client)
+    for _ in range(2):
+        set_mock_script([
+            LLMResult(tool_calls=[ToolCall(id="m1", name="remember",
+                                           args={"fact": "prefers 3G KPIs"})]),
+            LLMResult(text="noted"),
+        ])
+        client.post("/api/ai/chat", headers=h, json={"message": "remember I like 3G"})
+    mem = client.get("/api/ai/memory", headers=h).json()
+    assert sum(1 for m in mem if m["content"] == "prefers 3G KPIs") == 1
+
+
+def test_compact_mode_limits_tools(client, monkeypatch):
+    from upm_backend.ai.providers import LLMResult
+    from upm_backend.config import get_settings
+
+    monkeypatch.setenv("UPM_LLM_COMPACT", "1")
+    get_settings.cache_clear()
+
+    seen: dict = {}
+
+    class Spy:
+        def chat(self, messages, tools):
+            seen["names"] = {t["name"] for t in tools}
+            return LLMResult(text="ok")
+
+    import upm_backend.routers.ai as ai_router
+    orig = ai_router.get_provider
+    ai_router.get_provider = lambda s: Spy()
+    try:
+        h = _auth(client)
+        r = client.post("/api/ai/chat", headers=h, json={"message": "hi"})
+        assert r.status_code == 200, r.text
+        assert seen["names"] == {
+            "list_tables", "profile_table", "run_readonly_sql", "get_briefing",
+            "search_docs", "propose_chart", "remember",
+        }
+    finally:
+        ai_router.get_provider = orig
+        monkeypatch.delenv("UPM_LLM_COMPACT", raising=False)
+        get_settings.cache_clear()
+
+
 def test_chat_503_when_disabled(client, monkeypatch):
     monkeypatch.setenv("UPM_LLM_PROVIDER", "none")
     from upm_backend.config import get_settings
