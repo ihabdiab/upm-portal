@@ -6,6 +6,7 @@ import { useAuth } from "./auth/AuthContext";
 import Layout from "./components/Layout";
 import LoginPage from "./pages/LoginPage";
 import HomePage from "./pages/HomePage";
+import BriefingPrintPage from "./pages/BriefingPrintPage";
 import CatalogPage from "./pages/CatalogPage";
 import DashboardsPage from "./pages/DashboardsPage";
 import DashboardViewPage from "./pages/DashboardViewPage";
@@ -46,6 +47,10 @@ export default function App() {
   const canAuthorDash = has("dashboard:author");
 
   return (
+    <Routes>
+      {/* Chrome-less print view (auth-gated by the guard above) */}
+      <Route path="/briefing/print" element={<BriefingPrintPage />} />
+      <Route path="*" element={
     <Layout>
       <Routes>
         <Route path="/" element={<HomePage />} />
@@ -100,5 +105,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>
+      } />
+    </Routes>
   );
 }
